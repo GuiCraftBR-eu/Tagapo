@@ -3,6 +3,7 @@ const api = globalThis.browser || globalThis.chrome;
 const states = new Map();
 const liveStates = new Map();
 const youtubeFrames = new Map();
+const siteFrames = new Map();
 const pendingVotes = new Set();
 const pendingPolls = new Set();
 const client = crypto.randomUUID();
@@ -10,7 +11,6 @@ const endpoints = [37367, 37368].map(port => ({port, socket:null, retry:null, re
 const desktop = endpoints[0];
 const browserChats = new Map();
 const browserChatChoices = new Map();
-const confirmedReplays = new Map();
 let browserChatSettings = {}, pairingFailed = false;
 const browserSettingsLoaded = api.storage.local.get(["replaceLiveChat", "browserChatCode"])
   .then(settings => { browserChatSettings = settings; }).catch(() => {});
@@ -31,7 +31,7 @@ function closeBrowserChat(tab) {
   if (!chat) return;
   browserChats.delete(tab);
   if (chat.port) chat.port.disconnect();
-  sendTo(desktop, {type:"browser-chat", op:"close", tab, session:chat.session, request:0});
+  if (chat.mixed) sendTo(desktop, {type:"browser-chat", op:"close", tab, session:chat.session, request:0});
 }
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
@@ -40,7 +40,7 @@ api.storage.onChanged.addListener((changes, area) => {
     browserChatSettings[key] = changes[key].newValue;
     pairingFailed = false;
     if (key === "replaceLiveChat") browserChatChoices.clear();
-    for (const tab of browserChats.keys()) closeBrowserChat(tab);
+    for (const [tab, chat] of browserChats) if (key === "replaceLiveChat" || chat.mixed) closeBrowserChat(tab);
   }
 });
 
@@ -50,18 +50,32 @@ api.runtime.onConnect.addListener(port => {
       !Number.isInteger(port.sender.frameId) || port.sender.frameId <= 0 ||
       port.sender.url?.split("#")[0] !== api.runtime.getURL("chat.html") ||
       (port.sender.tab.url && chatUrl(port.sender.tab.url, chat.replay) !== chat.url) ||
-      chatState(tab, chat.replay)?.url !== chat.url || !desktop.ready || !desktop.browserChat) {
+      chatState(tab, chat.replay)?.url !== chat.url || (chat.mixed && (!desktop.ready || !desktop.browserChat))) {
     port.disconnect(); return;
   }
   chat.port = port;
-  sendTo(desktop, {type:"browser-chat", op:"open", tab, session:chat.session, request:0,
-    url:chat.url, replay:chat.replay, code:browserChatSettings.browserChatCode});
+  if (chat.mixed) {
+    sendTo(desktop, {type:"browser-chat", op:"open", tab, session:chat.session, request:0,
+      url:chat.url, replay:false, websiteAnchor:true, code:browserChatSettings.browserChatCode});
+  } else {
+    chat.opened = true;
+    port.postMessage({type:"open", status:200});
+  }
   port.onDisconnect.addListener(() => { if (browserChats.get(tab) === chat) closeBrowserChat(tab); });
   port.onMessage.addListener(message => {
     if (!chat.opened || browserChats.get(tab) !== chat || chatState(tab, chat.replay)?.url !== chat.url) return;
     if (message?.type === "website-chat") {
-      browserChatChoices.set(tab, {url:chat.url, show:false});
+      browserChatChoices.set(tab, {...browserChatChoices.get(tab), url:chat.url, show:false});
       sendChatVisibility(tab, chat);
+      return;
+    }
+    if (message?.type === "mixed-chat" || message?.type === "site-chat") {
+      if (chat.replay || !chat.rendered || !showBrowserChat(tab, chat.url)) return;
+      const mixed = message.type === "mixed-chat";
+      browserChatChoices.set(tab, {url:chat.url, show:true, mixed});
+      if (mixed && (!browserChatSettings.browserChatCode || pairingFailed || !desktop.ready || !desktop.browserChat))
+        api.tabs.create({url:api.runtime.getURL("popup.html") + "#pair"}).catch(() => {});
+      else api.tabs.sendMessage(tab, {type:"browser-chat-mode-changed"}, {frameId:0}).catch(() => {});
       return;
     }
     if (message?.type === "state-rendered") {
@@ -74,15 +88,29 @@ api.runtime.onConnect.addListener(port => {
     if (!Number.isSafeInteger(message?.request) || message.request <= 0 || message.request > 2147483647 ||
         !["GET","POST"].includes(message.method) || typeof message.path !== "string" || message.path.length > 1024 ||
         !message.path.startsWith("/api/")) return;
-    const payload = {type:"browser-chat", op:"request", tab, session:chat.session, url:chat.url,
-      request:message.request, method:message.method, path:message.path, body:message.body, replay:chat.replay};
-    if (JSON.stringify(payload).length > 8000 || chat.pending.size >= 8 || chat.pending.has(message.request)) return;
-    chat.pending.set(message.request, {path:message.path, at:Date.now()});
-    sendTo(desktop, payload);
+    if (JSON.stringify(message).length > 8000 || chat.pending.size >= 8 || chat.pending.has(message.request)) return;
+    if (message.method === "POST" && !showBrowserChat(tab, chat.url)) return;
+    routeBrowserChat(tab, chat, message);
   });
 });
 
-function browserChatResponse(data) {
+function sendBrowserReply(tab, chat, request, status, body, state = false) {
+  if (browserChats.get(tab) !== chat || !chat.port) return;
+  chat.pending.delete(request);
+  if (state && status === 200) {
+    chat.sources = body.sources || [];
+    const ready = (body?.ready ?? body?.live) === true;
+    if (chat.ready && !ready) {
+      chat.rendered = false;
+      chat.ready = false;
+      sendChatVisibility(tab, chat);
+    } else chat.ready = ready;
+    chat.updated = Date.now();
+  }
+  chat.port.postMessage({type:"reply", request, status, body});
+}
+
+async function browserChatResponse(data) {
   const chat = browserChats.get(data.tab);
   if (!chat?.port || chat.session !== data.session) return;
   if (data.request === 0) {
@@ -94,23 +122,185 @@ function browserChatResponse(data) {
   }
   const pending = chat.pending.get(data.request);
   if (!pending) return;
-  chat.pending.delete(data.request);
   if (data.status === 401) pairingFailed = true;
-  if (pending.path.startsWith("/api/state?") && data.status === 200) {
-    const ready = (data.body?.ready ?? data.body?.live) === true;
-    if (chat.ready && !ready) {
-      chat.rendered = false; chat.ready = false;
-      sendChatVisibility(data.tab, chat);
-    } else chat.ready = ready;
-    chat.updated = Date.now();
+  const state = pending.url.pathname === "/api/state";
+  try {
+    const body = state && data.status === 200 ? await mixedState(data.tab, chat, pending.url, data.body) : data.body;
+    sendBrowserReply(data.tab, chat, data.request, data.status, body, state);
+  } catch (_) {
+    sendBrowserReply(data.tab, chat, data.request, 503, {error:"Waiting for the website chat…"});
   }
-  chat.port.postMessage({type:"reply", request:data.request, status:data.status, body:data.body});
   if (data.status === 401) closeBrowserChat(data.tab);
 }
+
+function siteSource(url, replay, title = "", name = "") {
+  const page = new URL(url);
+  const platform = page.hostname.endsWith("youtube.com") ? "youtube" : page.hostname.endsWith("twitch.tv") ? "twitch" : "kick";
+  const id = platform === "youtube" ? page.searchParams.get("v") : page.pathname.split("/").filter(Boolean).at(-1);
+  const key = replay ? platform + "-replay:" + id : platform === "youtube" ? id : platform + ":" + id;
+  const label = platform === "youtube" ? "YouTube" : platform === "twitch" ? "Twitch" : "Kick";
+  name ||= platform !== "youtube" && !replay ? id : label;
+  return {key, platform, url, site:true, name, title, headerText:(replay ? "VOD - " : "") + (title || name)};
+}
+
+async function siteCall(tab, source, replay, details) {
+  const youtube = source.platform === "youtube";
+  const frame = youtube ? siteFrames.get(tab) : {frameId:0};
+  if (!frame || (youtube && (frame.url !== source.url || frame.replay !== replay)))
+    return {status:503, body:{error:"Waiting for the website chat…"}};
+  try {
+    return await api.tabs.sendMessage(tab, {type:"site-chat-request", ...details, url:source.url,
+      key:source.key, replay, seek:states.get(tab)?.seekRevision || 0}, {frameId:frame.frameId});
+  } catch (_) {
+    return {status:503, body:{error:"Waiting for the website chat…"}};
+  }
+}
+
+function sitePanels(tab, source, panes = []) {
+  const chat = liveStates.get(tab)?.chat;
+  const panels = [...panes];
+  for (const kind of ["pin", "poll", "prediction", "hype"]) {
+    const part = chat?.[kind];
+    if (!part?.text || panels.some(item => item.kind === kind)) continue;
+    const body = kind === "pin" ? {text:part.text, emotes:(part.native_emotes || []).map(emote =>
+      ({start:emote.start, end:emote.end, name:emote.code, url:emote.urls[0]}))} : undefined;
+    panels.push({...part, body, source:source.key, kind, ended:part.state === "ended", golden:part.kind === "golden_kappa"});
+  }
+  return panels;
+}
+
+async function siteState(tab, chat, after, revision) {
+  const source = siteSource(chat.url, chat.replay, chat.title, liveStates.get(tab)?.name);
+  const result = await siteCall(tab, source, chat.replay, {action:"state", after, revision});
+  const state = result?.status === 200 ? result.body : {};
+  source.readOnly = chat.replay || state.readOnly === true;
+  if (state.readOnly && !chat.replay) source.modes = "Sign in on the website to chat.";
+  return {...state, sources:[source], live:!chat.replay, replay:chat.replay, ready:state.ready === true,
+    panels:chat.replay ? [] : sitePanels(tab, source, state.panels)};
+}
+
+async function mixedState(tab, chat, url, desktopState) {
+  const mix = chat.log ||= {after:0, revision:1, deskAfter:0, deskRevision:0, siteAfter:0, siteRevision:0, rows:[]};
+  const website = await siteState(tab, chat, mix.siteAfter, mix.siteRevision);
+  const anchor = website.sources[0];
+  const others = (desktopState.sources || []).filter(source => source.key !== anchor.key && source.url !== anchor.url);
+  const linked = new Set(others.map(source => source.key));
+  const rows = mix.rows.filter(entry => entry.site ? !website.reset : !desktopState.reset && linked.has(entry.message.source));
+  if (rows.length !== mix.rows.length) mix.revision++;
+  mix.deskAfter = desktopState.after || 0;
+  mix.deskRevision = desktopState.revision || 0;
+  if (website.ready) {
+    mix.siteAfter = website.after || 0;
+    mix.siteRevision = website.revision || 0;
+  }
+  for (const [site, batch] of [[true, website.messages], [false, desktopState.messages]]) {
+    for (const message of batch || []) {
+      if (!site && !linked.has(message.source)) continue;
+      rows.push({site, original:message.seq, message:{...message, seq:++mix.after}});
+    }
+  }
+  mix.rows = rows.slice(-250);
+  const reset = mix.revision !== Number(url.searchParams.get("revision"));
+  return {...desktopState, mixed:true, ready:website.ready, live:true,
+    sources:[anchor, ...others.map(source => ({...source, readOnly:false}))],
+    panels:[...website.panels, ...(desktopState.panels || []).filter(panel => linked.has(panel.source))],
+    after:mix.after, revision:mix.revision, reset,
+    messages:mix.rows.filter(row => reset || row.message.seq > Number(url.searchParams.get("after"))).map(row => row.message)};
+}
+
+function nativeAction(tab, chat, message, url) {
+  const action = url.pathname.slice("/api/".length);
+  const key = message.body?.source || url.searchParams.get("source");
+  const row = chat.log?.rows.find(entry => entry.message.seq === Number(message.body?.seq || url.searchParams.get("seq")));
+  const target = chat.sources?.find(source => source.key === key);
+  if (action === "send") {
+    if (message.method !== "POST" || chat.replay || !target)
+      return Promise.resolve({status:403, body:{error:"Invalid channel."}});
+    const destinations = target.site ? [tab] : [...liveStates].filter(([, state]) => state.url === target.url).map(([id]) => id);
+    if (destinations.length !== 1)
+      return Promise.resolve({status:409, body:{error:"Open this channel on its website before sending."}});
+    if (message.body.seq && chat.mixed && (!row || row.message.source !== key))
+      return Promise.resolve({status:409, body:{error:"The original message is no longer available for replies."}});
+    const reply = row && !row.site ? {login:row.message.login || row.message.name, text:row.message.text} : null;
+    return siteCall(destinations[0], target, false, {action,
+      body:{text:message.body.text, seq:reply ? 0 : row?.original ?? message.body.seq, reply}});
+  }
+  if (action === "state" && !chat.mixed)
+    return siteState(tab, chat, url.searchParams.get("after"), url.searchParams.get("revision")).then(body => ({status:200, body}));
+  if (action === "config" && !chat.mixed)
+    return Promise.resolve({status:200, body:{language:(globalThis.navigator?.language || "").toLowerCase().startsWith("pt") ? "pt-BR" : "en"}});
+  if (target?.site && !chat.replay && message.method === "POST" && ["vote", "predict", "open-prediction"].includes(action))
+    return siteEngagement(tab, target, action, message.body);
+  if (target?.site && ["emotes", "completion", "user-history"].includes(action))
+    return siteCall(tab, target, chat.replay, {action, prefix:url.searchParams.get("prefix"), seq:row?.original ?? url.searchParams.get("seq")});
+  if (!chat.mixed || target?.site) return Promise.resolve({status:404, body:{error:"Action unavailable."}});
+  return null;
+}
+
+async function routeBrowserChat(tab, chat, message) {
+  const url = new URL(message.path, "https://local.invalid");
+  chat.pending.set(message.request, {url, at:Date.now()});
+  const state = url.pathname === "/api/state";
+  try {
+    const native = nativeAction(tab, chat, message, url);
+    if (native) {
+      const response = await native;
+      sendBrowserReply(tab, chat, message.request, response?.status || 503, response?.body, state);
+      return;
+    }
+    const query = new URLSearchParams(url.search);
+    let body = message.body;
+    if (state) {
+      query.set("after", chat.log?.deskAfter || 0);
+      query.set("revision", chat.log?.deskRevision || 0);
+    }
+    const seq = Number((body?.seq || query.get("seq")) || 0);
+    if (seq) {
+      const row = chat.log?.rows.find(entry => entry.message.seq === seq && !entry.site);
+      if (!row) { sendBrowserReply(tab, chat, message.request, 404, {error:"Message is no longer available."}); return; }
+      if (body?.seq) body = {...body, seq:row.original};
+      else query.set("seq", row.original);
+    }
+    const path = url.pathname + (query.size ? "?" + query : "");
+    sendTo(desktop, {type:"browser-chat", op:"request", tab, session:chat.session, url:chat.url, replay:false,
+      request:message.request, method:message.method, path, body});
+  } catch (_) {
+    sendBrowserReply(tab, chat, message.request, 503, {error:"Action unavailable."});
+  }
+}
 function status() {
+  if ([...browserChats.values()].some(chat => chat.ready && chat.rendered && !chat.mixed))
+    return "Browser chat active";
   if (endpoints.some(endpoint => endpoint.ready)) return "Connected";
   if (!states.size && !liveStates.size) return "Waiting for a stream";
   return endpoints.some(endpoint => endpoint.socket) ? "Connecting…" : "Waiting for the app";
+}
+
+async function siteEngagement(tab, source, action, body) {
+  const kind = action === "vote" ? "poll" : "prediction";
+  const current = liveStates.get(tab)?.chat?.[kind];
+  const invalid = {status:409, body:{error:"Action unavailable."}};
+  if (!current?.text || (action !== "vote" && source.platform !== "twitch")) return invalid;
+  const channel = source.platform === "youtube" ? new URL(source.url).searchParams.get("v") : source.key.split(":")[1];
+  if (action === "open-prediction") {
+    await api.tabs.sendMessage(tab, {type:"open-panel", kind, channel}, {frameId:0});
+    return {status:200, body:{ok:true}};
+  }
+  if (current.state !== "open" || current.text !== body?.question ||
+      !current.choices.some(choice => choice.id === body.choice && choice.label === body.label)) return invalid;
+  if (action === "predict" && (!Number.isInteger(body.points) || body.points < 1 || body.points > 250000)) return invalid;
+  const frameId = source.platform === "youtube" ? siteFrames.get(tab)?.frameId : 0;
+  const operation = action === "vote" ? "vote-poll" : "place-prediction";
+  const pending = operation + ":" + tab;
+  if (frameId === undefined || pendingPolls.has(pending)) return invalid;
+  pendingPolls.add(pending);
+  try {
+    const result = await api.tabs.sendMessage(tab, {type:operation, platform:source.platform, channel,
+      question:current.text, label:body.label, choice:body.choice, points:body.points}, {frameId});
+    return {status:200, body:result || {status:"unavailable"}};
+  } finally {
+    pendingPolls.delete(pending);
+  }
 }
 function vodUrl(raw) {
   let u; try { u = new URL(raw); } catch (_) { return ""; }
@@ -192,14 +382,6 @@ function connectEndpoint(endpoint) {
     if (endpoint.socket !== ws) return;
     if (data.type === "browser-chat-result" && endpoint === desktop) {
       browserChatResponse(data); return;
-    }
-    if (data.type === "replay-available" && endpoint === desktop && desktop.browserReplay) {
-      const tab = data.tab, url = states.get(tab)?.url;
-      if (Number.isInteger(tab) && url && url === data.url) {
-        confirmedReplays.set(tab, url);
-        api.tabs.sendMessage(tab, {type:"browser-replay-available", url}, {frameId:0}).catch(() => {});
-      }
-      return;
     }
     if (data.type === "sync-request" && endpoint.ready) {
       for (const state of states.values()) sendTo(endpoint, {...state, seek:false});
@@ -311,7 +493,6 @@ function connectEndpoint(endpoint) {
     if (data.type !== "ready") return;
     endpoint.ready = true;
     endpoint.browserChat = data.browserChat === true;
-    endpoint.browserReplay = data.browserReplay === true;
     if (endpoint === desktop) pairingFailed = false;
     for (const state of states.values()) sendTo(endpoint, {...state, seek:true});
     for (const state of liveStates.values()) sendTo(endpoint, state);
@@ -320,10 +501,8 @@ function connectEndpoint(endpoint) {
   ws.onclose = () => {
     if (endpoint.socket !== ws) return;
     endpoint.socket = null; endpoint.ready = false;
-    if (endpoint === desktop) {
-      confirmedReplays.clear();
-      for (const tab of browserChats.keys()) closeBrowserChat(tab);
-    }
+    if (endpoint === desktop)
+      for (const [tab, chat] of browserChats) if (chat.mixed) closeBrowserChat(tab);
     if (states.size || liveStates.size) endpoint.retry = setTimeout(() => {
       endpoint.retry = null; connectEndpoint(endpoint);
     }, 3000);
@@ -339,8 +518,8 @@ function disconnectAll() {
 function closeTab(tab) {
   closeBrowserChat(tab);
   browserChatChoices.delete(tab);
-  confirmedReplays.delete(tab);
   youtubeFrames.delete(tab);
+  siteFrames.delete(tab);
   const hadVod = states.delete(tab), hadLive = liveStates.delete(tab);
   if (!hadVod && !hadLive) return;
   send({type:"closed", tab});
@@ -349,13 +528,31 @@ function closeTab(tab) {
   }
 }
 api.runtime.onMessage.addListener((message, sender, respond) => {
-  if (message.type === "vod-status" && sender.url === api.runtime.getURL("popup.html")) {
+  if (message.type === "vod-status" && sender.url?.split("#")[0] === api.runtime.getURL("popup.html")) {
     respond({status:status(), count:new Set([...states.keys(), ...liveStates.keys()]).size,
       replacementReady:desktop.ready && desktop.browserChat, pairingFailed,
       replaced:[...browserChats].some(([tab, chat]) => chat.ready && chat.rendered && showBrowserChat(tab, chat.url))}); return;
   }
   if (!sender.tab || !Number.isInteger(sender.tab.id)) return;
   const tab = sender.tab.id;
+  if (message.type === "site-chat-frame") {
+    if (!Number.isInteger(sender.frameId) || sender.frameId <= 0) return;
+    let frame;
+    try { frame = new URL(sender.url); } catch (_) { return; }
+    if (frame.href !== message.url || frame.protocol !== "https:" || frame.username || frame.password || frame.port ||
+        !["www.youtube.com","m.youtube.com"].includes(frame.hostname) || !/^\/live_chat(?:_replay)?$/.test(frame.pathname)) return;
+    const url = liveUrl(message.referrer), supplied = frame.searchParams.get("v");
+    if (!url.startsWith("https://www.youtube.com/watch?v=") || (supplied && url !== "https://www.youtube.com/watch?v=" + supplied) ||
+        (sender.tab.url && liveUrl(sender.tab.url) !== url)) return;
+    const replay = frame.pathname.endsWith("_replay");
+    if (chatState(tab, replay)?.url === url) {
+      const previous = siteFrames.get(tab);
+      siteFrames.set(tab, {frameId:sender.frameId, url, replay});
+      if (replay && (previous?.url !== url || !previous?.replay))
+        api.tabs.sendMessage(tab, {type:"site-replay-available", url}, {frameId:0}).catch(() => {});
+    }
+    return;
+  }
   if (message.type === "youtube-chat-state") {
     if (!Number.isInteger(sender.frameId) || sender.frameId <= 0) return;
     const frameUrl=youtubeChatUrl(sender.url), reportedUrl=youtubeChatUrl(message.url);
@@ -376,35 +573,36 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
     const updated={...state,chat}; liveStates.set(tab,updated); send(updated); return;
   }
   if (sender.frameId !== 0) return;
+  if (message.type === "browser-chat-pointer-out") {
+    const chat = browserChats.get(tab);
+    if (chat?.session === message.session && chat.port) chat.port.postMessage({type:"pointer-out"});
+    return;
+  }
   if (message.type === "browser-chat-probe" || message.type === "browser-chat-enable") {
     browserSettingsLoaded.then(() => {
-      const knownReplay = confirmedReplays.get(tab);
-      const replay = message.replay === true || (!!knownReplay && knownReplay === vodUrl(message.url));
+      const replay = message.replay === true;
       const url = chatUrl(message.url, replay);
       const sameOrigin = url && new URL(sender.url).origin === new URL(message.url).origin;
       if (!sameOrigin || (sender.tab.url && chatUrl(sender.tab.url, replay) !== url)) { respond({}); return; }
-      if (message.type === "browser-chat-enable") {
-        browserChatChoices.set(tab, {url, show:true});
-        if (!browserChatSettings.browserChatCode || pairingFailed) {
-          api.tabs.create({url:api.runtime.getURL("popup.html") + "#pair"}).catch(() => {});
-          respond({setup:true}); return;
-        }
-      }
-      if (chatState(tab, replay)?.url !== url || !desktop.ready || !desktop.browserChat || (replay && !desktop.browserReplay) ||
-          pairingFailed || !browserChatSettings.browserChatCode) {
+      if (message.type === "browser-chat-enable")
+        browserChatChoices.set(tab, {...browserChatChoices.get(tab), url, show:true});
+      if (chatState(tab, replay)?.url !== url) {
         closeBrowserChat(tab); respond({}); return;
       }
+      const mixed = !replay && browserChatChoices.get(tab)?.mixed === true && desktop.ready &&
+        desktop.browserChat && !pairingFailed && !!browserChatSettings.browserChatCode;
       let chat = browserChats.get(tab);
       const now = Date.now();
-      if (chat && (chat.url !== url || chat.replay !== replay || [...chat.pending.values()].some(request => now - request.at > 55000) ||
+      if (chat && (chat.url !== url || chat.replay !== replay || chat.mixed !== mixed || [...chat.pending.values()].some(request => now - request.at > 55000) ||
           (chat.port && !chat.opened && now - chat.started > 10000))) {
         closeBrowserChat(tab); chat = null;
       }
       if (!chat && !showBrowserChat(tab, url)) { respond({}); return; }
       if (!chat) {
-        chat = {session:crypto.randomUUID(), url, replay, ready:false, rendered:false, started:now, pending:new Map()};
+        chat = {session:crypto.randomUUID(), url, replay, mixed, ready:false, rendered:false, started:now, pending:new Map()};
         browserChats.set(tab, chat);
       }
+      chat.title = typeof message.title === "string" ? message.title.slice(0, 300) : "";
       respond({session:chat.session, replay:chat.replay, visible:chat.ready && chat.rendered && showBrowserChat(tab, url) && now - chat.updated < 5000});
     }).catch(() => respond({}));
     return true;
@@ -412,7 +610,7 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
   if (message.type === "vod-close") { closeTab(tab); return; }
   if (message.type === "vod-end" || message.type === "live-end") {
     if (message.type === "live-end") youtubeFrames.delete(tab);
-    else confirmedReplays.delete(tab);
+    if (siteFrames.get(tab)?.replay === (message.type === "vod-end")) siteFrames.delete(tab);
     const chat = browserChats.get(tab);
     if (chat && chat.replay === (message.type === "vod-end")) closeBrowserChat(tab);
     const map = message.type === "vod-end" ? states : liveStates;
@@ -438,6 +636,8 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
         poll:panel(message.chat.poll),prediction:panel(message.chat.prediction),hype};
       youtubeFrames.delete(tab);
     } else if (url.startsWith("https://www.youtube.com/watch?v=")) {
+      if (typeof message.channel_id === "string" && /^UC[A-Za-z0-9_-]{22}$/.test(message.channel_id))
+        state.channel_id = message.channel_id;
       const frame=youtubeFrames.get(tab);
       if (frame && url === "https://www.youtube.com/watch?v=" + frame.video && Date.now()-frame.at <= 5000) state.chat=frame.chat;
       else youtubeFrames.delete(tab);
@@ -454,10 +654,11 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
     closeTab(tab); return;
   }
   const previous = states.get(tab);
-  if (previous?.url !== url) confirmedReplays.delete(tab);
   if (browserChatChoices.has(tab) && browserChatChoices.get(tab).url !== url) browserChatChoices.delete(tab);
   if (browserChats.has(tab) && browserChats.get(tab).url !== url) closeBrowserChat(tab);
-  const state = {type:"state", tab, url, seconds, paused:message.paused, seek:message.seek === true || previous?.url !== url};
+  const seek = message.seek === true || previous?.url !== url;
+  const state = {type:"state", tab, url, seconds, paused:message.paused, seek,
+    seekRevision:(previous?.seekRevision || 0) + Number(seek)};
   states.set(tab, state); connect(); send(state);
   if (state.seek) states.set(tab, {...state, seek:false});
 });

@@ -470,7 +470,9 @@ function youtubeLiveHint() {
     !!document.querySelector('ytd-watch-flexy[is-live]');
   const owner = document.querySelector('ytd-watch-metadata #owner #channel-name a, ytd-video-owner-renderer #channel-name a, #owner ytd-channel-name a');
   const name = (owner?.textContent || "").replace(/\s+/g," ").trim().slice(0,100);
-  return {live:flag && !!name, name};
+  const channel = document.querySelector('meta[itemprop="channelId"]')?.content ||
+    owner?.getAttribute("href")?.match(/^\/channel\/(UC[A-Za-z0-9_-]{22})\/?$/)?.[1];
+  return {live:flag && !!name, name, channel_id:channel || ""};
 }
 function liveHint() {
   const youtube = youtubeLiveHint();

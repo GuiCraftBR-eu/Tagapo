@@ -160,11 +160,13 @@ void NativeTests::browserSyncAndLateChatAttachment() {
             {"hype", QJsonObject{{"text", "Golden Kappa Train"}, {"kind", "golden_kappa"}}},
             {"prediction", QJsonObject{{"text", "Will it happen?"}, {"state", "open"}, {"choices", choices}}}}}});
     const auto rpc = [&](const QString &operation, const QString &target, const QString &path,
-                         const QString &password = QString(), int tab = 7, const QJsonObject &body = {}) -> QJsonObject {
+                         const QString &password = QString(), int tab = 7, const QJsonObject &body = {},
+                         bool websiteAnchor = false) -> QJsonObject {
         received.clear();
         const QJsonObject message{{"type", "browser-chat"}, {"op", operation}, {"tab", tab},
             {"session", session}, {"request", 1}, {"url", target}, {"code", password},
-            {"method", body.isEmpty() ? "GET" : "POST"}, {"path", path}, {"body", body}};
+            {"method", body.isEmpty() ? "GET" : "POST"}, {"path", path}, {"body", body},
+            {"websiteAnchor", websiteAnchor}};
         socket.sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
         if (received.isEmpty() && !received.wait(3000)) return {};
         for (const auto &row : received) {
@@ -198,6 +200,18 @@ void NativeTests::browserSyncAndLateChatAttachment() {
     QTest::qWait(210);
     QCOMPARE(rpc("request", url, "/api/state")["body"].toObject()["sources"].toArray().size(), 1);
     app->vodBridge->removeLivePlayer(browserClient + ":7");
+    const QString websiteId = "abcdefgh123", website = "https://www.youtube.com/watch?v=" + websiteId;
+    const QString websiteChannel = "UC1234567890123456789012";
+    app->vodBridge->processLiveState(browserClient, {{"tab", 9}, {"url", website}, {"live", true},
+        {"name", "Website Viewer"}, {"channel_id", websiteChannel}});
+    QCOMPARE(rpc("open", website, {}, code, 9, {}, true)["status"].toInt(), 200);
+    const auto websiteState = rpc("request", website, "/api/state", {}, 9)["body"].toObject();
+    QVERIFY(websiteState["ready"].toBool());
+    QCOMPARE(str(websiteState["anchor"]), "youtube:" + websiteChannel);
+    QVERIFY(websiteState["sources"].toArray().isEmpty());
+    QVERIFY(!app->hub.sources.contains(websiteId));
+    QCOMPARE(rpc("request", website, "/api/discover", {}, 9, {{"refresh", true}})["status"].toInt(), 200);
+    app->vodBridge->removeLivePlayer(browserClient + ":9");
     QVERIFY(app->vodBridge->browserChatSources().isEmpty());
     QVERIFY(app->hub.twitch.browserLogins.isEmpty());
     QCOMPARE(rpc("request", url, "/api/state")["status"].toInt(), 403);

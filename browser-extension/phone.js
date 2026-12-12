@@ -5,8 +5,9 @@ let detail = null, detailTimer = null, detailRequest = 0;
 let stripeBySeq = new Map(), nextStripe = false, categoryTimer = null, categoryRequest = 0;
 let language = 'en';
 const browserMode = ['chrome-extension:', 'moz-extension:'].includes(location.protocol);
-let alertIcons = {}, roleIcons = {}, browserReplay = false, hasRendered = false;
+let alertIcons = {}, roleIcons = {}, browserReplay = false, hasRendered = false, mixedChat = false;
 let browserPort, browserConnected, nextRequest = 0, feedbackTimer;
+let hoverPaused = false, followOnLeave = false, heldReset = false, heldMessages = [];
 const pendingRequests = new Map();
 if (browserMode) {
   document.documentElement.classList.add('embedded-chat');
@@ -15,6 +16,7 @@ if (browserMode) {
   browserConnected = new Promise(resolve => {
     browserPort.onMessage.addListener(message => {
       if (message.type === 'open') { resolve(message.status === 200); return; }
+      if (message.type === 'pointer-out') { resumeBrowserLog(); return; }
       const pending = pendingRequests.get(message.request);
       if (!pending) return;
       pendingRequests.delete(message.request); clearTimeout(pending.timer);
@@ -69,7 +71,15 @@ const pt = {
   'Recipient details unavailable':'Dados de destinatários indisponíveis',
   'No matching live channels found.':'Nenhum canal parecido ao vivo encontrado.',
   'Waiting for channel details.':'Aguardando informações do canal.',
-  'Chat actions':'Ações do chat', 'Suggestions':'Sugestões', '↓ Latest':'↓ Últimas'
+  'Chat actions':'Ações do chat', 'Suggestions':'Sugestões', '↓ Latest':'↓ Últimas',
+  'Paused':'Pausado', 'Mixed chats':'Chats mistos', 'This site only':'Somente este site',
+  'User profile':'Perfil do usuário', 'Open profile':'Abrir perfil',
+  'Waiting for the website chat…':'Aguardando o chat do site…',
+  'Sign in on the website to chat.':'Entre na sua conta no site para conversar.',
+  'Open this channel on its website before sending.':'Abra este canal no site antes de enviar.',
+  'The website chat box has a draft.':'A caixa de mensagem do site tem um rascunho.',
+  'The original message is no longer available for replies.':'A mensagem original não está mais disponível para respostas.',
+  'Check the website chat before trying again.':'Confira o chat do site antes de tentar novamente.'
 };
 function t(text) { return language === 'pt-BR' ? (pt[text] || text) : text; }
 function translate() {
@@ -210,6 +220,7 @@ function messageRow(m, inThread = false, stripe = false) {
   const timestamp = m.time ? node('span', m.time + ' ', 'time') : null;
   if (m.system) { if (timestamp) row.append(timestamp); row.append(node('span', m.text, 'system')); return row; }
   const menu = m.seq ? [['Message history', () => showDetail('user-history', m)]] : [];
+  let replyAction;
   if (!inThread && m.seq && (m.reply?.name || m.reply?.login || m.reply?.text)) {
     const preview = node('button', '↪ ' + t('Replying to ') + '@' + (m.reply.name || m.reply.login || '?') + ': ' + (m.reply.text || ''), 'reply-preview');
     preview.type = 'button'; preview.addEventListener('click', () => showDetail('thread', m)); row.append(preview);
@@ -249,12 +260,28 @@ function messageRow(m, inThread = false, stripe = false) {
     if (m.seq) { name.type = 'button'; name.addEventListener('click', () => showDetail('user-history', m)); }
     body.append(name); content(body, m, offset);
     if (m.deletionLabel) body.append(node('span', ' · ' + m.deletionLabel, 'deletion-reason'));
-    if (m.seq && source && !source.readOnly && (source.platform === 'twitch' || source.platform === 'kick') && !m.deleted) {
-      const reply = () => { closeDetail(); selectChannel(m.source); replySeq = m.seq; $('reply-text').textContent = t('Replying to ') + m.name + ': ' + m.text.slice(offset, 120); $('reply').hidden = false; $('message').focus(); };
-      if (browserMode) menu.push(['Reply', reply]);
+    if (m.seq && source && !source.readOnly && !m.deleted && (browserMode || source.platform !== 'youtube')) {
+      replyAction = () => {
+        closeDetail();
+        selectChannel(m.source);
+        const field = $('message');
+        if (source.platform === 'youtube') {
+          const mention = '@' + (m.login || m.name).replace(/^@/, '') + ' ';
+          if (!field.value.startsWith(mention)) field.value = mention + field.value;
+          replySeq = 0;
+          $('reply').hidden = true;
+          updateCharacterCount();
+        } else {
+          replySeq = m.seq;
+          $('reply-text').textContent = t('Replying to ') + m.name + ': ' + m.text.slice(offset, offset + 120);
+          $('reply').hidden = false;
+        }
+        field.focus();
+      };
+      if (browserMode) menu.push(['Reply', replyAction]);
       else {
         const button = node('button', '↩', 'action'); button.type = 'button'; button.title = t('Reply');
-        button.addEventListener('click', reply); body.append(button);
+        button.addEventListener('click', replyAction); body.append(button);
       }
     }
     row.append(body);
@@ -274,7 +301,19 @@ function messageRow(m, inThread = false, stripe = false) {
       button.addEventListener('click', moderate); row.append(button);
     }
   }
-  if (browserMode && menu.length) row.addEventListener('contextmenu', event => openMessageMenu(event, menu));
+  if (browserMode && menu.length) {
+    row.addEventListener('click', event => {
+      if (!inThread && !event.target.closest('a, button, .previewable') && window.getSelection()?.isCollapsed)
+        showDetail('user-history', m);
+    });
+    row.addEventListener('contextmenu', event => {
+      if (replyAction && !event.ctrlKey && window.getSelection()?.isCollapsed) {
+        event.preventDefault();
+        $('message-menu').hidden = true;
+        replyAction();
+      } else openMessageMenu(event, menu);
+    });
+  }
   return row;
 }
 function updateSources(next) {
@@ -295,6 +334,39 @@ function updateSources(next) {
   }
   select.hidden = writable.length <= 1; $('send-form').hidden = writable.length === 0; selectChannel(old);
 }
+function renderMessages(messages, reset, follow) {
+  const box = $('messages');
+  if (reset) box.replaceChildren();
+  if (messages.length) {
+    const rows = document.createDocumentFragment();
+    for (const message of messages) {
+      if (!stripeBySeq.has(message.seq)) {
+        stripeBySeq.set(message.seq, nextStripe);
+        nextStripe = !nextStripe;
+      }
+      rows.append(messageRow(message, false, stripeBySeq.get(message.seq)));
+    }
+    box.append(rows);
+  }
+  while (box.childElementCount > 250) {
+    stripeBySeq.delete(Number(box.firstElementChild.dataset.seq));
+    box.firstElementChild.remove();
+  }
+  if (reset) {
+    const active = new Set([...box.children].map(row => Number(row.dataset.seq)));
+    for (const seq of stripeBySeq.keys()) if (!active.has(seq)) stripeBySeq.delete(seq);
+  }
+  if (follow || reset) box.scrollTop = box.scrollHeight;
+}
+
+function resumeBrowserLog() {
+  if (!hoverPaused) return;
+  hoverPaused = false; $('paused').hidden = true;
+  renderMessages(heldMessages, heldReset, followOnLeave);
+  heldMessages = []; heldReset = false;
+  $('latest').hidden = nearLatest();
+}
+
 async function poll() {
   if (polling || $('chat').hidden) return;
   polling = true;
@@ -303,26 +375,20 @@ async function poll() {
     const data = await request('/api/state?after=' + cursor + '&revision=' + revision + '&wait=1');
     updateSources(data.sources || []);
     if (browserMode) updateBrowserChat(data);
-    const box = $('messages'), following = nearLatest();
-    if (data.reset) box.replaceChildren();
-    const rows = document.createDocumentFragment();
-    for (const message of data.messages || []) {
-      if (!stripeBySeq.has(message.seq)) { stripeBySeq.set(message.seq, nextStripe); nextStripe = !nextStripe; }
-      rows.append(messageRow(message, false, stripeBySeq.get(message.seq)));
-    }
-    box.append(rows);
-    while (box.childElementCount > 250) { stripeBySeq.delete(Number(box.firstElementChild.dataset.seq)); box.firstElementChild.remove(); }
-    if (data.reset) {
-      const active = new Set([...box.children].map(row => Number(row.dataset.seq)));
-      for (const seq of stripeBySeq.keys()) if (!active.has(seq)) stripeBySeq.delete(seq);
-    }
+    const messages = data.messages || [];
+    if (hoverPaused) {
+      if (data.reset) { heldReset = true; heldMessages = []; }
+      if (messages.length) heldMessages = heldMessages.concat(messages).slice(-250);
+    } else renderMessages(messages, data.reset, nearLatest());
     cursor = data.after || 0; revision = data.revision || 0;
-    $('status').textContent = browserReplay ? sources[0]?.modes || t('No open channels') :
-      sources.map(s => s.name + ': ' + (s.modes || '')).join(browserMode ? '\n' : ' · ') || t('No open channels');
+    const status = $('status'), modes = sources.map(s => s.modes && (mixedChat ? s.name + ': ' + t(s.modes) : t(s.modes))).filter(Boolean);
+    const label = browserMode ? modes.join('\n') || (!data.ready && !data.live ? t('Waiting for the website chat…') : '') :
+      sources.map(s => s.name + ': ' + (s.modes || '')).join(' · ') || t('No open channels');
+    if (status.textContent !== label) status.textContent = label;
+    status.hidden = browserMode && !label;
     if (detail && (data.reset || (data.messages || []).some(m => m.source === detail.source))) {
       if (!detailTimer) detailTimer = setTimeout(() => { detailTimer = null; refreshDetail(); }, 150);
     }
-    if (following || data.reset) box.scrollTop = box.scrollHeight;
     if (browserMode) {
       $('latest').hidden = nearLatest();
       const ready = !!(data.ready ?? data.live);
@@ -332,6 +398,7 @@ async function poll() {
   } catch (error) {
     if (error.status === 401) { pairView(error.message); polling = false; return; }
     failed = true;
+    $('status').hidden = false;
     $('status').textContent = t('Disconnected. Retrying…');
   }
   polling = false; timer = setTimeout(poll, failed ? 2000 : browserMode ? (document.hidden ? 2000 : 750) : cursor ? 0 : 500);
@@ -344,6 +411,30 @@ function closeDetail() {
   detail = null; ++detailRequest; clearTimeout(detailTimer); detailTimer = null;
   if ($('detail-dialog').open) $('detail-dialog').close();
 }
+function drawUserProfile(user) {
+  if (!browserMode) return;
+  const profile = $('user-profile');
+  profile.hidden = !user;
+  profile.replaceChildren();
+  if (!user) return;
+  if (user.avatar) {
+    const avatar = node('img'); avatar.src = user.avatar; avatar.alt = ''; profile.append(avatar);
+  }
+  const info = node('div'), name = node('strong', user.name || '');
+  info.append(name);
+  if (user.login && user.login.replace(/^@/, '') !== user.name) info.append(node('span', '@' + user.login.replace(/^@/, ''), 'muted'));
+  const badges = (user.badges || []).map(badge => badge.name).filter(Boolean);
+  if (badges.length) info.append(node('span', badges.join(' · '), 'muted'));
+  if (user.profileUrl) {
+    let url;
+    try { url = new URL(user.profileUrl); } catch (_) {}
+    if (url?.protocol === 'https:') {
+      const link = node('a', t('Open profile')); link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      info.append(link);
+    }
+  }
+  profile.append(info);
+}
 async function refreshDetail() {
   if (!detail) return;
   const current = detail, requestId = ++detailRequest;
@@ -351,7 +442,9 @@ async function refreshDetail() {
     const mention = current.mention === undefined ? '' : '&mention=' + current.mention;
     const data = await request('/api/' + current.kind + '?source=' + encodeURIComponent(current.source) + '&seq=' + current.seq + mention);
     if (detail !== current || requestId !== detailRequest) return;
-    $('detail-title').textContent = t(current.kind === 'thread' ? 'Reply thread' : 'Message history') + ' · ' + data.name + ' · ' + data.channel;
+    $('detail-title').textContent = t(current.kind === 'thread' ? 'Reply thread' : browserMode ? 'User profile' : 'Message history') + ' · ' + data.name;
+    if (data.channel && !browserMode) $('detail-title').textContent += ' · ' + data.channel;
+    if (current.kind === 'user-history') drawUserProfile(data.user || current.user);
     current.name = data.name;
     $('user-actions').hidden = current.kind !== 'user-history' || !data.canModerateUser;
     $('user-actions').querySelector('[data-user-mod="unban"]').hidden = !data.canUnban;
@@ -364,8 +457,10 @@ async function refreshDetail() {
 }
 function showDetail(kind, message, mention) {
   if (!message.seq) return;
-  detail = {kind, source:message.source, seq:message.seq, mention};
-  $('detail-title').textContent = t(kind === 'thread' ? 'Reply thread' : 'Message history');
+  const user = kind === 'user-history' && mention === undefined ? message : null;
+  detail = {kind, source:message.source, seq:message.seq, mention, user};
+  $('detail-title').textContent = t(kind === 'thread' ? 'Reply thread' : browserMode ? 'User profile' : 'Message history');
+  drawUserProfile(user);
   $('detail-messages').replaceChildren();
   $('user-actions').hidden = true;
   if (!$('detail-dialog').open) $('detail-dialog').showModal();
@@ -462,7 +557,8 @@ $('edit-form').addEventListener('submit', async event => {
 $('cancel-reply').addEventListener('click', () => { replySeq = 0; $('reply').hidden = true; });
 $('channel').addEventListener('change', () => { replySeq = 0; $('reply').hidden = true; $('picker').hidden = true; updateEditButton(); });
 $('send-form').addEventListener('submit', async event => {
-  event.preventDefault(); const input = $('message'), text = input.value.trim(); if (!text || !sources.length) return;
+  event.preventDefault(); const input = $('message'), text = input.value.trim();
+  if (!text || !sources.length || input.disabled || (browserMode && !event.isTrusted)) return;
   input.disabled = true; $('send').disabled = true;
   try { await request('/api/send', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({source:$('channel').value,text,seq:replySeq})}); input.value = ''; replySeq = 0; $('reply').hidden = true; }
   catch (error) { notify(error.message); }
@@ -650,7 +746,10 @@ function drawRelated(data) {
 let titleSignature = '', appearanceSignature = '';
 function updateBrowserChat(data) {
   browserReplay = data.replay === true;
-  $('live-channels').hidden = browserReplay;
+  mixedChat = data.mixed === true;
+  $('mixed-chat').hidden = browserReplay || mixedChat;
+  $('site-chat').hidden = !mixedChat;
+  $('live-channels').hidden = !mixedChat;
   const view = data.appearance || {}, signature = JSON.stringify(view);
   if (signature !== appearanceSignature) {
     appearanceSignature = signature;
@@ -679,7 +778,7 @@ function updateBrowserChat(data) {
     }
   }
   drawEngagements(data.panels || []);
-  if (!browserReplay) drawRelated(data);
+  if (mixedChat) drawRelated(data);
 }
 
 function closeChatMenu() {
@@ -829,7 +928,14 @@ if (browserMode) {
     if (event.key === 'Escape') { closeChatMenu(); $('message-menu').hidden = true; }
   });
   $('edit-channel').addEventListener('click', closeChatMenu);
-  $('latest').addEventListener('click', () => { $('messages').scrollTop = $('messages').scrollHeight; });
+  const messages = $('messages');
+  messages.addEventListener('pointerenter', event => {
+    if (event.pointerType !== 'mouse' || hoverPaused) return;
+    hoverPaused = true; followOnLeave = nearLatest(); $('paused').hidden = false;
+  });
+  messages.addEventListener('wheel', () => { if (hoverPaused) followOnLeave = false; }, {passive:true});
+  messages.addEventListener('pointerleave', resumeBrowserLog);
+  $('latest').addEventListener('click', () => { messages.scrollTop = messages.scrollHeight; if (hoverPaused) followOnLeave = true; });
   $('messages').addEventListener('scroll', () => { $('latest').hidden = nearLatest(); });
   $('related-title').dataset.i18n = 'Live channels'; $('related-search').dataset.i18n = 'Search again';
   $('live-channels').addEventListener('click', () => { closeChatMenu(); $('related-dialog').showModal(); });
@@ -848,7 +954,9 @@ if (browserMode) {
       $('related-search').disabled = false;
     }
   });
-  $('website-chat').addEventListener('click', () => { closeChatMenu(); browserPort.postMessage({type:'website-chat'}); });
+  $('website-chat').addEventListener('click', () => { closeChatMenu(); resumeBrowserLog(); browserPort.postMessage({type:'website-chat'}); });
+  $('mixed-chat').addEventListener('click', () => { closeChatMenu(); browserPort.postMessage({type:'mixed-chat'}); });
+  $('site-chat').addEventListener('click', () => { closeChatMenu(); browserPort.postMessage({type:'site-chat'}); });
   setupCompletion();
   $('recent-activity').dataset.i18n = 'Recent activity';
   $('activity-title').dataset.i18n = 'Recent activity';
@@ -879,9 +987,9 @@ if (browserMode) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('chat').hidden) { clearTimeout(timer); poll(); } });
 const params = new URLSearchParams(location.hash.slice(1)); const code = params.get('pair');
 if (!browserMode) history.replaceState(null, '', location.pathname);
-request('/api/config').then(data => {
+request('/api/config').then(async data => {
   language = data.language || 'en';
-  alertIcons = data.alertIcons || {};
+  alertIcons = data.alertIcons || (browserMode ? await fetch('alert-icons.json').then(response => response.json()) : {});
   roleIcons = data.roleIcons || {};
 }).catch(() => {}).finally(() => {
   translate();

@@ -830,7 +830,14 @@ void VodBridge::processLiveState(const QString &client, const QJsonObject &data)
     const auto now = QDateTime::currentMSecsSinceEpoch();
     const QString browserName = str(data["name"]).trimmed().left(100);
     if (data["live"].toBool() && !browserName.isEmpty()) {
-        const QJsonObject item{{"platform", identity["platform"]}, {"id", identity["id"]}, {"name", browserName}};
+        QJsonObject item{{"platform", identity["platform"]}, {"id", identity["id"]}, {"name", browserName}};
+        if (str(identity["platform"]) == "youtube") {
+            const auto channel = str(data["channel_id"]);
+            static const QRegularExpression youtubeChannelId("^UC[A-Za-z0-9_-]{22}$");
+            if (youtubeChannelId.match(channel).hasMatch()) item["channel_id"] = channel;
+            else if (liveItems.value(player)["id"] == identity["id"] && liveItems.value(player).contains("channel_id"))
+                item["channel_id"] = liveItems.value(player)["channel_id"];
+        }
         liveCache[cacheKey] = item;
         liveCacheUntil[cacheKey] = now + 15000;
         if (liveItems.value(player) != item) { liveItems[player] = item; emit liveStreamsChanged(); }
@@ -884,7 +891,7 @@ void VodBridge::processLiveState(const QString &client, const QJsonObject &data)
             const bool live = details["isLive"].toBool() || at(response,{"microformat","playerMicroformatRenderer","liveBroadcastDetails","isLiveNow"}).toBool();
             if (str(details["videoId"]) != id || !live) { complete({}, details.isEmpty()); return; }
             QString name = str(details["author"]); if (name.isEmpty()) name=id;
-            complete({{"platform","youtube"},{"id",id},{"name",name}}, false);
+            complete({{"platform","youtube"},{"id",id},{"name",name},{"channel_id",details["channelId"]}}, false);
         }, "GET", {}, {{"User-Agent", browserAgent}});
     }
 }
