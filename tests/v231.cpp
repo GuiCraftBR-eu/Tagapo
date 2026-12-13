@@ -107,6 +107,22 @@ void NativeTests::youtubeChannelDiscoveryAndChooser() {
     QCOMPARE(result["streams"].toArray().size(), 2);
     QCOMPARE(str(result["streams"].toArray().first().toObject()["title"]), QString("Live 1"));
 
+    const auto originalTransport = app->net.transport;
+    app->net.transport = [](QUrl url, QByteArray, QByteArray, QMap<QByteArray, QByteArray>, BytesCallback done) {
+        if (url.path() == "/@cellbitlives/streams") {
+            done({}, "HTTP 503: Temporary failure");
+        } else if (url.path() == "/@cellbitlives/live") {
+            done(R"(var ytInitialPlayerResponse = {"videoDetails":{"videoId":"znX6_8mRRfc","channelId":"UC2Dkdvw6-ladrHmWZNx2gRA","author":"Cellbit Lives","title":"Test stream"},"microformat":{"playerMicroformatRenderer":{"liveBroadcastDetails":{"isLiveNow":true}}}};)", {});
+        } else done({}, "Unexpected fixture request");
+    };
+    QJsonArray matches;
+    bool failed = true;
+    app->hub.similarLive("youtube", "cellbitlives", [&](QJsonArray rows, bool error) { matches = rows; failed = error; });
+    QVERIFY(!failed);
+    QCOMPARE(matches.size(), 1);
+    QCOMPARE(str(matches.first().toObject()["channel_id"]), "UC2Dkdvw6-ladrHmWZNx2gRA");
+    app->net.transport = originalTransport;
+
     QString notice;
     bool distinctChoices = false;
     QTimer modalCloser;

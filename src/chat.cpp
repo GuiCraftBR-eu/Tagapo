@@ -2,11 +2,14 @@
 #include "automod.hpp"
 #include <algorithm>
 #include <climits>
+#include <memory>
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <mmsystem.h>
 #endif
 namespace yc {
+static constexpr char YouTubePageAgent[] =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
 static QJsonValue first(const QJsonArray &a) {
     return a.isEmpty() ? QJsonValue() : a[0];
 }
@@ -3192,6 +3195,61 @@ QStringList similarChannelCandidates(QString name) {
     return candidates;
 }
 
+QList<QPair<QString, QString>> similarChannelLookups(const QString &platform, const QString &name,
+                                                     const QString &youtubeChannel) {
+    QList<QPair<QString, QString>> result;
+    if (platform == "youtube" && !youtubeChannel.isEmpty()) result.append({"youtube_channel", youtubeChannel});
+    for (const auto &candidate : similarChannelCandidates(name)) {
+        if (candidate.size() > 30) continue;
+        for (const auto &other : QStringList{"twitch", "kick", "youtube"})
+            if (other != platform) result.append({other, candidate});
+    }
+    return result;
+}
+
+void Hub::scanSimilarLive(QList<QPair<QString, QString>> requests, std::function<bool()> active,
+                          std::function<void(QString, QString, QJsonArray, bool)> result,
+                          std::function<void()> finished, QHash<QString, QJsonArray> *cache) {
+    struct Search {
+        QList<QPair<QString, QString>> requests;
+        qsizetype next = 0;
+        int running = 0;
+        bool completed = false, pumping = false;
+    };
+    auto state = std::make_shared<Search>();
+    state->requests = std::move(requests);
+    auto pump = std::make_shared<std::function<void()>>();
+    *pump = [this, state, active, result, finished, cache, weak = std::weak_ptr(pump)] {
+        if (state->completed || state->pumping) return;
+        const auto again = weak.lock();
+        if (!again) return;
+        state->pumping = true;
+        while (active() && state->running < 6 && state->next < state->requests.size()) {
+            const auto [platform, candidate] = state->requests[state->next++];
+            const auto key = platform + ':' + candidate;
+            ++state->running;
+            auto completed = [hub = QPointer<Hub>(this), state, active, result, cache, again, platform, candidate, key](QJsonArray streams, bool failed) {
+                if (!hub) return;
+                --state->running;
+                if (!state->completed && active()) {
+                    if (cache && !failed) cache->insert(key, streams);
+                    result(platform == "youtube_channel" ? QString("youtube") : platform, candidate, streams, failed);
+                }
+                (*again)();
+            };
+            if (cache && cache->contains(key)) {
+                QTimer::singleShot(0, this, [completed, cached = cache->value(key)] { completed(cached, false); });
+            } else similarLive(platform, candidate, std::move(completed));
+        }
+        state->pumping = false;
+        if (!active() || (state->running == 0 && state->next == state->requests.size())) {
+            state->completed = true;
+            finished();
+        }
+    };
+    (*pump)();
+}
+
 void Hub::similarLive(const QString &platform, const QString &candidate, std::function<void(QJsonArray, bool)> completed) {
     if (platform == "twitch") {
         const QJsonObject body{{"query", "query($login:String!){user(login:$login){login displayName stream{id title}}}"},
@@ -3258,16 +3316,37 @@ void Hub::savedStreams(QJsonObject saved, JsonCallback done) {
     base.setPath(path);
     QUrl streamsUrl(base); streamsUrl.setPath(path + "/streams");
     QUrl liveUrl(base); liveUrl.setPath(path + "/live");
+    const QMap<QByteArray, QByteArray> webHeaders{{"User-Agent", YouTubePageAgent}};
+    auto readLive = [this, liveUrl, done, webHeaders](QString expectedChannel, QString previousError = {}, QJsonArray streams = {}) {
+        net->bytes(liveUrl, [done, expectedChannel, previousError, streams](QByteArray raw, QString error) {
+            const auto player = embeddedJson(QString::fromUtf8(raw), "ytInitialPlayerResponse");
+            const auto d = player["videoDetails"].toObject();
+            const auto id = str(d["videoId"]), channel = str(d["channelId"]);
+            static const QRegularExpression channelId("^UC[A-Za-z0-9_-]{22}$");
+            const bool live = d["isLive"].toBool() ||
+                at(player, {"microformat", "playerMicroformatRenderer", "liveBroadcastDetails", "isLiveNow"}).toBool();
+            QJsonArray items;
+            if (live && !id.isEmpty() && videoId(id) == id && channelId.match(channel).hasMatch() &&
+                (expectedChannel.isEmpty() || channel == expectedChannel)) {
+                items.append(QJsonObject{{"id", id}, {"title", d["title"]}, {"channel_id", channel}, {"channel_name", d["author"]}});
+            }
+            if (items.isEmpty() && !streams.isEmpty()) { done({{"streams", streams}}, {}); return; }
+            done({{"streams", items}}, items.isEmpty() && !previousError.isEmpty() ? previousError : error);
+        }, "GET", {}, webHeaders, 16 * 1024 * 1024);
+    };
     net->bytes(
         streamsUrl,
         [=, this](QByteArray bytes, QString error) {
             if (!error.isEmpty()) {
                 if (plainName && error.contains("HTTP 404")) youtubeChannelByName(searchName, done);
-                else done({}, error);
+                else if (error.startsWith("HTTP 404")) done({}, error);
+                else readLive(channelId.match(value).hasMatch() ? value : QString(), error);
                 return;
             }
             auto initial = embeddedJson(QString::fromUtf8(bytes), "ytInitialData");
-            const auto channelId = str(at(initial, {"metadata", "channelMetadataRenderer", "externalId"}));
+            const auto metadata = at(initial, {"metadata", "channelMetadataRenderer"}).toObject();
+            QString channel = str(metadata["externalId"]);
+            if (channelId.match(value).hasMatch()) channel = value;
             QJsonArray streams;
             QSet<QString> seen;
             walk(initial, [&](const QJsonObject &node) {
@@ -3288,28 +3367,18 @@ void Hub::savedStreams(QJsonObject saved, JsonCallback done) {
                         seen.insert(id);
                         QString title = textOf(item["title"]);
                         if (title.isEmpty()) title = textOf(at(item, {"metadata", "lockupMetadataViewModel", "title"}));
-                        streams.append(QJsonObject{{"id", id}, {"title", title.isEmpty() ? id : title}, {"channel_id", channelId}});
+                        streams.append(QJsonObject{{"id", id}, {"title", title.isEmpty() ? id : title},
+                                                   {"channel_id", channel}, {"channel_name", metadata["title"]}});
                     }
                 }
             });
-            if (!streams.isEmpty()) {
+            if (!streams.isEmpty() && channelId.match(channel).hasMatch()) {
                 done({{"streams", streams}}, {});
                 return;
             }
-            net->bytes(
-                liveUrl,
-                [done](QByteArray raw, QString e) {
-                    auto d = embeddedJson(QString::fromUtf8(raw), "ytInitialPlayerResponse")["videoDetails"]
-                                 .toObject();
-                    QJsonArray items;
-                    if (d["isLive"].toBool()) {
-                        items.append(QJsonObject{{"id", d["videoId"]}, {"title", d["title"]}, {"channel_id", d["channelId"]}});
-                    }
-                    done({{"streams", items}}, e);
-                },
-                "GET", {}, {}, 16 * 1024 * 1024);
+            readLive(channelId.match(channel).hasMatch() ? channel : QString(), {}, streams);
         },
-        "GET", {}, {}, 16 * 1024 * 1024);
+        "GET", {}, webHeaders, 16 * 1024 * 1024);
 }
 
 void Hub::sound(bool live, bool force) {

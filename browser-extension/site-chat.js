@@ -30,6 +30,11 @@
     twitch: 'button[data-a-target="chat-send-button"]',
     kick: 'button#send-message-button'
   }[platform];
+  const authorSelector = {
+    youtube: '#author-name',
+    twitch: '[data-a-target="chat-message-username"], .chat-author__display-name, .video-chat__message-author',
+    kick: 'button[data-prevent-expand], button[data-testid="message-sender"]'
+  }[platform];
   const replySelector = 'button[data-a-target="chat-reply-button"], button[data-testid="reply-button"], button[title="Reply"], button[aria-label^="Reply"], button[aria-label^="Click to reply"], button[title="Responder"], button[aria-label^="Responder"]';
   const text = (element, limit = 500) => (element?.textContent || '').trim().slice(0, limit);
   const visible = element => element?.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible';
@@ -45,6 +50,7 @@
   let root, source, observer, dirty = true, seek = -1, seq = 0, revision = Date.now();
   let busy = false, nextElementId = 0;
   const messages = new Map(), ids = new Map(), elementIds = new WeakMap(), emotes = new Map();
+  const publicProfiles = new Map();
 
   function idFromYoutube(raw) {
     try {
@@ -123,11 +129,7 @@
   }
 
   function message(element) {
-    const author = element.querySelector({
-      youtube: '#author-name',
-      twitch: '[data-a-target="chat-message-username"], .chat-author__display-name, .video-chat__message-author',
-      kick: 'button[data-prevent-expand], button[data-testid="message-sender"]'
-    }[platform]);
+    const author = element.querySelector(authorSelector);
     if (!author) return null;
     const name = text(author, 100);
     if (!name) return null;
@@ -148,14 +150,17 @@
     }[platform])].slice(0, 12).map(image => ({
       name:(image.alt || image.title || 'Badge').slice(0, 100), url:imageUrl(image)
     })).filter(badge => badge.url);
-    const time = text(element.querySelector('#timestamp, .chat-line__timestamp, .video-chat__message-timestamp, [data-testid="message-timestamp"], span.whitespace-nowrap.pr-1'), 24);
+    const clock = element.querySelector('#timestamp, .chat-line__timestamp, .video-chat__message-timestamp, [data-testid="message-timestamp"], span.whitespace-nowrap.pr-1, time');
+    const time = text(clock, 24);
+    const stamp = Date.parse(clock?.getAttribute('datetime') || '') || 0;
     const alert = text(element.querySelector('#purchase-amount, #header-primary-text, [data-test-selector="user-notice-line"], .user-notice-line__message'), 220);
     const deleted = element.hasAttribute('is-deleted') || element.classList.contains('chat-line__message--deleted');
     if (!body.text && !alert && !deleted) return null;
     const marker = alert.toLowerCase();
     const alertKind = /prime/.test(marker) ? 'prime' : /gift|presente/.test(marker) ? 'gift' :
       /bits|cheer/.test(marker) ? 'bits' : /subscri|inscrev|inscri|membro|membership/.test(marker) ? 'subscription' : 'money';
-    return {...body, name, login, badges, time, alert, alertKind, special:alert ? 'alert' : '', deleted,
+    const uid = (author.dataset.userId || element.dataset.userId || element.getAttribute('author-external-channel-id') || '').slice(0, 100);
+    return {...body, name, login, uid, badges, time, stamp, alert, alertKind, special:alert ? 'alert' : '', deleted,
       color:getComputedStyle(author).color, profileUrl:profileUrl(author, login),
       avatar:imageUrl(element.querySelector('#author-photo img, img[data-testid="user-avatar"]'))};
   }
@@ -177,7 +182,7 @@
       seek = info.seek;
       observer?.disconnect();
       resetLog();
-      if (changedChannel) emotes.clear();
+      if (changedChannel) { emotes.clear(); publicProfiles.clear(); }
       if (root) {
         observer = new MutationObserver(() => { dirty = true; });
         observer.observe(root, {childList:true, subtree:true, characterData:true, attributes:true,
@@ -239,6 +244,80 @@
     }
     return [...emotes].filter(([name]) => name.toLowerCase().startsWith(lower))
       .slice(0, prefix ? 12 : 200).map(([name, url]) => ({name, url}));
+  }
+
+  async function youtubePublicProfile(user) {
+    if (!user.profileUrl) return {};
+    const url = new URL(user.profileUrl);
+    if (!hosts.youtube.includes(url.hostname) || !/^\/(?:@[^/]+|channel\/UC[\w-]{22})\/?$/.test(url.pathname)) return {};
+    url.hostname = location.hostname;
+    url.pathname = url.pathname.replace(/\/$/, '') + '/about';
+    url.search = ''; url.hash = '';
+    const response = await fetch(url.href, {credentials:'omit', signal:AbortSignal.timeout(5500)});
+    if (!response.ok) return {};
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const script = [...page.scripts].find(item => /^\s*(?:var\s+)?ytInitialData\s*=/.test(item.textContent));
+    const assignment = script?.textContent.match(/^\s*(?:var\s+)?ytInitialData\s*=\s*([\s\S]+?)\s*;?\s*$/);
+    if (!assignment) return {};
+    const stack = [JSON.parse(assignment[1])];
+    while (stack.length) {
+      const item = stack.pop();
+      if (!item || typeof item !== 'object') continue;
+      const about = item.aboutChannelViewModel;
+      if (about) {
+        const field = (value, cap) => String(value?.content || value || '').trim().slice(0, cap);
+        const uid = /^UC[\w-]{22}$/.test(about.channelId || '') ? about.channelId : user.uid;
+        return {uid, bio:field(about.description, 240), subscriberText:field(about.subscriberCountText, 80),
+          joinedText:field(about.joinedDateText, 105)};
+      }
+      for (const value of Object.values(item)) if (value && typeof value === 'object') stack.push(value);
+    }
+    return {};
+  }
+
+  async function websitePublicProfile(row) {
+    const {value:user, element} = row;
+    if (platform === 'youtube') return youtubePublicProfile(user);
+    if (platform !== 'twitch' || !element.isConnected) return {};
+    const select = '[data-a-target="chat-user-card"]';
+    const author = element.querySelector(authorSelector);
+    if (!author || author.closest('a[href]')) return {};
+    const previous = document.querySelector(select), wasOpen = !!previous?.childElementCount;
+    const activeCard = () => {
+      const card = document.querySelector(select);
+      const name = card?.querySelector('[data-a-target="viewer-card-display-name"], [data-a-target="viewer-card-username"], h3, a[href="/' + CSS.escape(user.login.toLowerCase()) + '"]');
+      return name && text(name, 100).replace(/^@/, '').toLowerCase() === user.login.replace(/^@/, '').toLowerCase() ? card : null;
+    };
+    if (!activeCard() && !wasOpen) author.click();
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const card = activeCard();
+      if (card) {
+        const result = {
+          avatar:imageUrl(card.querySelector('[data-a-target="viewer-card-profile-image"] img, img.tw-image-avatar, img')),
+          since:text(card.querySelector('[data-a-target="viewer-card-follow-date"]'), 100),
+          created:text(card.querySelector('[data-a-target="viewer-card-account-creation-date"]'), 100),
+          bio:text(card.querySelector('[data-a-target="viewer-card-bio"]'), 240)
+        };
+        if (!wasOpen) card.querySelector('button[data-a-target="viewer-card-close-button"]')?.click();
+        return result;
+      }
+      await delay(90);
+    }
+    return {};
+  }
+
+  async function publicProfile(row) {
+    const base = {...row.value, platform};
+    const key = base.uid || base.login.toLowerCase();
+    let entry = publicProfiles.get(key);
+    if (!entry || Date.now() - entry.at > 60000) {
+      entry = {at:Date.now(), result:websitePublicProfile(row).catch(() => ({}))};
+      if (publicProfiles.size >= 100) publicProfiles.delete(publicProfiles.keys().next().value);
+      publicProfiles.set(key, entry);
+    }
+    const fields = await entry.result;
+    for (const [id, value] of Object.entries(fields)) if (value) base[id] = value;
+    return base;
   }
 
   function composeValue(editor) {
@@ -305,6 +384,11 @@
     if (action === 'send') return sendMessage(info, body);
     if (action === 'emotes') return ok({emotes:catalog('')});
     if (action === 'completion') return ok({suggestions:catalog(String(info.prefix || '').slice(0, 100))});
+    if (action === 'profile') {
+      const row = messages.get(Number(info.seq));
+      if (!row) return reply(404, 'Message is no longer available.');
+      return ok({user:await publicProfile(row)});
+    }
     if (action === 'user-history') {
       const user = messages.get(Number(info.seq))?.value;
       if (!user) return reply(404, 'Message is no longer available.');

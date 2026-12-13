@@ -5,18 +5,20 @@ let detail = null, detailTimer = null, detailRequest = 0;
 let stripeBySeq = new Map(), nextStripe = false, categoryTimer = null, categoryRequest = 0;
 let language = 'en';
 const browserMode = ['chrome-extension:', 'moz-extension:'].includes(location.protocol);
+const extension = browserMode ? globalThis.browser || globalThis.chrome : null;
 let alertIcons = {}, roleIcons = {}, browserReplay = false, hasRendered = false, mixedChat = false;
 let browserPort, browserConnected, nextRequest = 0, feedbackTimer;
 let hoverPaused = false, followOnLeave = false, heldReset = false, heldMessages = [];
 const pendingRequests = new Map();
 if (browserMode) {
   document.documentElement.classList.add('embedded-chat');
-  const extension = globalThis.browser || globalThis.chrome;
   browserPort = extension.runtime.connect({name:'live-chat:' + location.hash.slice(1)});
   browserConnected = new Promise(resolve => {
     browserPort.onMessage.addListener(message => {
       if (message.type === 'open') { resolve(message.status === 200); return; }
       if (message.type === 'pointer-out') { resumeBrowserLog(); return; }
+      if (message.type === 'mixed-setup') { showMixedSetup(message); return; }
+      if (message.type === 'mixed-ready') { $('mixed-setup').close(); return; }
       const pending = pendingRequests.get(message.request);
       if (!pending) return;
       pendingRequests.delete(message.request); clearTimeout(pending.timer);
@@ -79,7 +81,26 @@ const pt = {
   'Open this channel on its website before sending.':'Abra este canal no site antes de enviar.',
   'The website chat box has a draft.':'A caixa de mensagem do site tem um rascunho.',
   'The original message is no longer available for replies.':'A mensagem original não está mais disponível para respostas.',
-  'Check the website chat before trying again.':'Confira o chat do site antes de tentar novamente.'
+  'Check the website chat before trying again.':'Confira o chat do site antes de tentar novamente.',
+  'Appearance':'Aparência', 'Apply':'Aplicar', 'Reset':'Redefinir', 'Message layout':'Layout das mensagens',
+  'Stream header':'Cabeçalho da transmissão', 'Text and images':'Texto e imagens', 'Date and time':'Data e hora', 'Mouse':'Mouse',
+  'Show timestamps':'Mostrar horários',
+  'Compact message spacing':'Espaçamento compacto', 'Alternate message backgrounds':'Alternar fundo das mensagens',
+  'Show viewer count':'Mostrar espectadores', 'Show stream duration':'Mostrar duração da transmissão',
+  'Show category':'Mostrar categoria', 'Show stream title':'Mostrar título da transmissão',
+  'Message font size (pt)':'Tamanho da fonte da mensagem (pt)', 'Username font size (pt)':'Tamanho da fonte do usuário (pt)',
+  'Timestamp font size (pt)':'Tamanho da fonte do horário (pt)', 'Badge height (px)':'Altura dos badges (px)',
+  'Emote height (px)':'Altura dos emotes (px)', 'Date format':'Formato de data', 'Timestamp format':'Formato de horário',
+  'Mouse wheel speed':'Velocidade da roda do mouse', 'Pause on mouse hover':'Pausar ao passar o mouse',
+  'Recent messages':'Mensagens recentes', 'Highlight':'Destacar', 'Remove highlight':'Remover destaque', 'Mention':'Mencionar',
+  'Public details unavailable':'Dados públicos indisponíveis', 'Loading public profile…':'Carregando perfil público…',
+  'Created':'Criado em', 'Followers':'Seguidores', 'Subscribers':'Inscritos', 'Following since':'Seguindo desde',
+  'Subscribed since':'Inscrito desde', 'Offline':'Offline', 'Sign in to YouTube':'Entrar no YouTube',
+  'Open the desktop app and select Connect.':'Abra o aplicativo no computador e selecione Conectar.',
+  'Open Browser extension setup in the desktop app and paste its pairing code here.':
+    'Abra Configuração da extensão no aplicativo e cole aqui o código de pareamento.',
+  'The desktop app rejected the code. Generate a new one in Browser extension setup.':
+    'O aplicativo recusou o código. Gere outro em Configuração da extensão.'
 };
 function t(text) { return language === 'pt-BR' ? (pt[text] || text) : text; }
 function translate() {
@@ -177,7 +198,7 @@ function content(parent, message, offset) {
 function selectChannel(key) {
   const channel = $('channel'); if ([...channel.options].some(o => o.value === key)) channel.value = key;
   updateEditButton();
-  if (browserMode) updateCharacterCount();
+  if (browserMode) { updateAccountAvatar(); updateCharacterCount(); }
 }
 function updateEditButton() {
   const source = sources.find(s => s.key === $('channel').value);
@@ -217,7 +238,13 @@ function messageRow(m, inThread = false, stripe = false) {
   row.dataset.seq = String(m.seq || 0);
   if (/^#[0-9a-f]{6}$/i.test(m.highlight || ''))
     row.style.backgroundColor = browserMode ? m.highlight : `color-mix(in srgb, ${m.highlight} 24%, #080808)`;
-  const timestamp = m.time ? node('span', m.time + ' ', 'time') : null;
+  const shownTime = browserMode ? browserMessageTime(m) : m.time;
+  const timestamp = shownTime ? node('span', shownTime + ' ', 'time') : null;
+  if (timestamp && browserMode) {
+    timestamp.dataset.rawTime = m.time || '';
+    if (m.stamp) timestamp.dataset.stamp = m.stamp;
+    if (browserReplay || m.replay) timestamp.dataset.replay = 'true';
+  }
   if (m.system) { if (timestamp) row.append(timestamp); row.append(node('span', m.text, 'system')); return row; }
   const menu = m.seq ? [['Message history', () => showDetail('user-history', m)]] : [];
   let replyAction;
@@ -257,6 +284,10 @@ function messageRow(m, inThread = false, stripe = false) {
     }
     const name = node(m.seq ? 'button' : 'span', m.name + ': ', m.seq ? 'name user-link' : 'name');
     name.style.color = m.color || '#efeff1';
+    if (browserMode) {
+      row.dataset.profileKey = profileKey(source, m);
+      row.classList.toggle('profile-highlight', highlightedProfiles.has(row.dataset.profileKey));
+    }
     if (m.seq) { name.type = 'button'; name.addEventListener('click', () => showDetail('user-history', m)); }
     body.append(name); content(body, m, offset);
     if (m.deletionLabel) body.append(node('span', ' · ' + m.deletionLabel, 'deletion-reason'));
@@ -411,45 +442,138 @@ function closeDetail() {
   detail = null; ++detailRequest; clearTimeout(detailTimer); detailTimer = null;
   if ($('detail-dialog').open) $('detail-dialog').close();
 }
+function profileKey(source, user) {
+  const platform = source?.platform || user.platform;
+  const login = (user.login || user.name || '').replace(/^@/, '').toLowerCase().trim().slice(0, 100);
+  return platform && login ? platform + ':' + login : '';
+}
+
+function updateProfileHighlights(values) {
+  highlightedProfiles = new Set(Array.isArray(values) ? values.filter(value => typeof value === 'string').slice(-150) : []);
+  for (const row of document.querySelectorAll('.row[data-profile-key]'))
+    row.classList.toggle('profile-highlight', highlightedProfiles.has(row.dataset.profileKey));
+  if (detail?.user) drawUserProfile(detail.user);
+}
+
+let profileSignature = '';
 function drawUserProfile(user) {
   if (!browserMode) return;
   const profile = $('user-profile');
   profile.hidden = !user;
+  const source = sources.find(item => item.key === detail?.source);
+  const key = user ? profileKey(source, user) : '';
+  const highlighted = highlightedProfiles.has(key);
+  const signature = JSON.stringify([user, source?.key, source?.readOnly, appearance.date_format, detail?.profileLoading, highlighted]);
+  if (profileSignature === signature) return;
+  profileSignature = signature;
   profile.replaceChildren();
   if (!user) return;
-  if (user.avatar) {
-    const avatar = node('img'); avatar.src = user.avatar; avatar.alt = ''; profile.append(avatar);
+  const heading = node('div', undefined, 'user-profile-heading');
+  const picture = node('div', (user.name || user.login || '?').charAt(0).toUpperCase(), 'profile-picture');
+  if (user.avatar?.startsWith('https://')) {
+    const avatar = node('img'); avatar.src = user.avatar; avatar.alt = ''; avatar.referrerPolicy = 'no-referrer';
+    picture.append(avatar);
+    avatar.addEventListener('error', () => avatar.remove(), {once:true});
   }
-  const info = node('div'), name = node('strong', user.name || '');
+  const info = node('div', undefined, 'profile-info'), name = node('strong', user.name || user.login || '');
   info.append(name);
-  if (user.login && user.login.replace(/^@/, '') !== user.name) info.append(node('span', '@' + user.login.replace(/^@/, ''), 'muted'));
-  const badges = (user.badges || []).map(badge => badge.name).filter(Boolean);
-  if (badges.length) info.append(node('span', badges.join(' · '), 'muted'));
+  if (user.login) info.append(node('span', '@' + user.login.replace(/^@/, ''), 'muted'));
+  const facts = node('dl', undefined, 'profile-facts');
+  const fact = (label, value) => { if (value) facts.append(node('dt', t(label)), node('dd', value)); };
+  const count = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) ?
+    Number(value).toLocaleString(language) : '';
+  fact('Created', browserDate(user.created) || user.joinedText);
+  fact('Followers', count(user.followers));
+  fact('Subscribers', count(user.subscribers) || user.subscriberText);
+  fact(source?.platform === 'youtube' ? 'Subscribed since' : 'Following since', browserDate(user.since));
+  fact('ID', user.uid);
+  if (facts.childElementCount) info.append(facts);
+  else info.append(node('span', t(detail?.profileLoading ? 'Loading public profile…' : 'Public details unavailable'), 'muted'));
+  heading.append(picture, info);
+  profile.append(heading);
+  if (user.bio) profile.append(node('p', user.bio, 'profile-bio'));
+  if (user.badges?.length) {
+    const badges = node('div', undefined, 'profile-badges');
+    for (const badge of user.badges) {
+      const item = node('span');
+      if (badge.url?.startsWith('https://')) {
+        const img = node('img'); img.src = badge.url; img.alt = ''; img.referrerPolicy = 'no-referrer'; item.append(img);
+      }
+      item.append(document.createTextNode(badge.name || badge.role || ''));
+      badges.append(item);
+    }
+    profile.append(badges);
+  }
+  const actions = node('div', undefined, 'user-actions profile-actions');
   if (user.profileUrl) {
     let url;
     try { url = new URL(user.profileUrl); } catch (_) {}
     if (url?.protocol === 'https:') {
       const link = node('a', t('Open profile')); link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      info.append(link);
+      actions.append(link);
     }
   }
-  profile.append(info);
+  if (key) {
+    const highlight = node('button', t(highlighted ? 'Remove highlight' : 'Highlight'));
+    highlight.type = 'button';
+    highlight.addEventListener('click', async () => {
+      const next = new Set(highlightedProfiles);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      try { await extension.storage.local.set({browserHighlightedProfiles:[...next].slice(-150)}); }
+      catch (_) { notify(t('Connection failed.')); }
+    });
+    actions.append(highlight);
+  }
+  if (source && !source.readOnly && (user.login || user.name)) {
+    const mention = node('button', t('Mention')); mention.type = 'button';
+    mention.addEventListener('click', () => {
+      closeDetail(); selectChannel(source.key);
+      const input = $('message');
+      input.setRangeText('@' + (user.login || user.name).replace(/^@/, '') + ' ', input.selectionStart, input.selectionEnd, 'end');
+      input.focus(); input.dispatchEvent(new Event('input'));
+    });
+    actions.append(mention);
+  }
+  if (actions.childElementCount) profile.append(actions);
+}
+function detailQuery(current) {
+  return '?source=' + encodeURIComponent(current.source) + '&seq=' + current.seq +
+    (current.mention === undefined ? '' : '&mention=' + current.mention);
+}
+async function loadProfile(current) {
+  try {
+    const data = await request('/api/profile' + detailQuery(current));
+    if (detail === current && data.user) current.user = {...current.user, ...data.user};
+  } catch (_) { /* The message still holds the visible user details. */ }
+  if (detail === current) {
+    current.profileLoading = false;
+    current.profileLoaded = true;
+    drawUserProfile(current.user);
+  }
 }
 async function refreshDetail() {
   if (!detail) return;
   const current = detail, requestId = ++detailRequest;
   try {
-    const mention = current.mention === undefined ? '' : '&mention=' + current.mention;
-    const data = await request('/api/' + current.kind + '?source=' + encodeURIComponent(current.source) + '&seq=' + current.seq + mention);
+    const data = await request('/api/' + current.kind + detailQuery(current));
     if (detail !== current || requestId !== detailRequest) return;
-    $('detail-title').textContent = t(current.kind === 'thread' ? 'Reply thread' : browserMode ? 'User profile' : 'Message history') + ' · ' + data.name;
-    if (data.channel && !browserMode) $('detail-title').textContent += ' · ' + data.channel;
-    if (current.kind === 'user-history') drawUserProfile(data.user || current.user);
+    const channel = data.channel || sources.find(source => source.key === current.source)?.name;
+    const title = current.kind === 'thread' ? t('Reply thread') + ' · ' + data.name :
+      browserMode ? data.name : t('Message history') + ' · ' + data.name;
+    $('detail-title').textContent = title + (channel ? ' · ' + channel : '');
+    if (current.kind === 'user-history') {
+      if (!current.profileLoaded && data.user) current.user = {...current.user, ...data.user};
+      drawUserProfile(current.user);
+    }
     current.name = data.name;
     $('user-actions').hidden = current.kind !== 'user-history' || !data.canModerateUser;
     $('user-actions').querySelector('[data-user-mod="unban"]').hidden = !data.canUnban;
+    const rows = data.messages || [], historySignature = rows.map(row => JSON.stringify([row.seq, row.deleted, row.text])).join('\n');
+    if (browserMode && historySignature === current.historySignature) return;
+    current.historySignature = historySignature;
     const box = $('detail-messages'); box.replaceChildren();
-    (data.messages || []).forEach((message, index) => box.append(messageRow(message, current.kind === 'thread', index % 2 === 1)));
+    rows.forEach((message, index) => box.append(messageRow(message, current.kind === 'thread', index % 2 === 1)));
     if (!box.childElementCount) box.append(node('p', t('No retained messages.'), 'detail-note'));
   } catch (error) {
     if (detail === current && requestId === detailRequest) $('detail-messages').textContent = error.message;
@@ -458,13 +582,14 @@ async function refreshDetail() {
 function showDetail(kind, message, mention) {
   if (!message.seq) return;
   const user = kind === 'user-history' && mention === undefined ? message : null;
-  detail = {kind, source:message.source, seq:message.seq, mention, user};
+  detail = {kind, source:message.source, seq:message.seq, mention, user, profileLoading:browserMode && kind === 'user-history'};
   $('detail-title').textContent = t(kind === 'thread' ? 'Reply thread' : browserMode ? 'User profile' : 'Message history');
   drawUserProfile(user);
   $('detail-messages').replaceChildren();
   $('user-actions').hidden = true;
   if (!$('detail-dialog').open) $('detail-dialog').showModal();
   refreshDetail();
+  if (detail.profileLoading) loadProfile(detail);
 }
 $('detail-close').addEventListener('click', closeDetail);
 $('detail-dialog').addEventListener('close', () => { detail = null; ++detailRequest; clearTimeout(detailTimer); detailTimer = null; });
@@ -743,47 +868,221 @@ function drawRelated(data) {
   $('live-channels').textContent = t('Live channels') + (matches.length ? ' · ' + matches.length : '');
 }
 
-let titleSignature = '', appearanceSignature = '';
+const appearanceGroups = [
+  ['Message layout', [
+    ['show_timestamps', 'Show timestamps', true],
+    ['compact_spacing', 'Compact message spacing', false],
+    ['alternate_rows', 'Alternate message backgrounds', true]
+  ]],
+  ['Stream header', [
+    ['header_viewers', 'Show viewer count', true],
+    ['header_duration', 'Show stream duration', true],
+    ['header_category', 'Show category', true],
+    ['header_title', 'Show stream title', true]
+  ]],
+  ['Text and images', [
+    ['message_font_size', 'Message font size (pt)', 12, [7,48]],
+    ['username_font_size', 'Username font size (pt)', 12, [7,48]],
+    ['timestamp_font_size', 'Timestamp font size (pt)', 12, [7,48]],
+    ['badge_size', 'Badge height (px)', 18, [10,64]],
+    ['emote_size', 'Emote height (px)', 36, [16,128]]
+  ]],
+  ['Date and time', [
+    ['date_format', 'Date format', 'DD/MM/YYYY', ['DD/MM/YYYY','MM/DD/YYYY','YYYY-MM-DD','DD.MM.YYYY']],
+    ['time_format', 'Timestamp format', 'HH:mm', ['HH:mm','HH:mm:ss','hh:mm am/pm','hh:mm:ss am/pm']]
+  ]],
+  ['Mouse', [
+    ['scroll_multiplier', 'Mouse wheel speed', 2, [0.5,5,0.25]],
+    ['pause_on_hover', 'Pause on mouse hover', true]
+  ]]
+];
+const appearanceFields = appearanceGroups.flatMap(([, fields]) => fields);
+let appearance = Object.fromEntries(appearanceFields.map(([key,, defaultValue]) => [key, defaultValue]));
+let desktopAppearance = {}, localAppearance = {}, appearanceSignature = '';
+const titleRows = new Map();
+let highlightedProfiles = new Set();
+
+function browserMessageTime(message) {
+  if (browserReplay || message.replay) return message.time || '';
+  let hour, minute, second;
+  if (Number(message.stamp) > 0) {
+    const time = new Date(Number(message.stamp));
+    hour = time.getHours(); minute = time.getMinutes(); second = time.getSeconds();
+  } else {
+    const match = String(message.time || '').trim().match(/^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\s*([ap])\.?\s*m\.?$/i) ||
+      String(message.time || '').trim().match(/^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/);
+    if (!match) return message.time || '';
+    hour = Number(match[1]); minute = Number(match[2]);
+    if (match[3] !== undefined) second = Number(match[3]);
+    if (match[4]) hour = (hour % 12) + (match[4].toLowerCase() === 'p' ? 12 : 0);
+  }
+  const pad = value => String(value).padStart(2, '0');
+  const twelve = appearance.time_format.includes('am/pm');
+  const prefix = twelve ? hour % 12 || 12 : pad(hour);
+  return prefix + ':' + pad(minute) + (appearance.time_format.includes(':ss') && second !== undefined ? ':' + pad(second) : '') +
+    (twelve ? hour < 12 ? ' am' : ' pm' : '');
+}
+
+function browserDate(raw) {
+  const iso = String(raw || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+  if (!iso) return raw || '';
+  return appearance.date_format.replace('YYYY', iso[1]).replace('MM', iso[2]).replace('DD', iso[3]);
+}
+
+function resolveBrowserAppearance(values) {
+  return Object.fromEntries(appearanceFields.map(([key,, fallback, options]) => {
+    const value = values[key];
+    if (typeof fallback === 'boolean') return [key, typeof value === 'boolean' ? value : fallback];
+    if (typeof fallback === 'number') return [key, Number.isFinite(value) ? Math.max(options[0], Math.min(options[1], value)) : fallback];
+    return [key, options.includes(value) ? value : fallback];
+  }));
+}
+
+function applyBrowserAppearance() {
+  const previousTime = appearance.time_format;
+  const view = resolveBrowserAppearance({...desktopAppearance, ...localAppearance});
+  const signature = JSON.stringify(view);
+  if (signature !== appearanceSignature) {
+    const follow = !hoverPaused && nearLatest();
+    appearanceSignature = signature;
+    appearance = view;
+    const root = document.documentElement, style = root.style;
+    style.setProperty('--message-size', view.message_font_size * 4/3 + 'px');
+    style.setProperty('--name-size', view.username_font_size * 4/3 + 'px');
+    style.setProperty('--time-size', view.timestamp_font_size * 4/3 + 'px');
+    style.setProperty('--badge-size', view.badge_size + 'px');
+    style.setProperty('--emote-size', view.emote_size + 'px');
+    root.classList.toggle('no-timestamps', view.show_timestamps === false);
+    root.classList.toggle('plain-rows', view.alternate_rows === false);
+    root.classList.toggle('compact-rows', view.compact_spacing === true);
+    if (!view.pause_on_hover) resumeBrowserLog();
+    if (previousTime !== view.time_format) {
+      for (const timestamp of document.querySelectorAll('.time[data-raw-time]')) {
+        timestamp.textContent = browserMessageTime({time:timestamp.dataset.rawTime, stamp:timestamp.dataset.stamp,
+          replay:timestamp.dataset.replay === 'true'}) + ' ';
+      }
+    }
+    if (detail?.user) drawUserProfile(detail.user);
+    if (follow) $('messages').scrollTop = $('messages').scrollHeight;
+  }
+}
+
+function browserHeader(source) {
+  if (browserReplay) return appearance.header_title ? source.headerText || source.title || 'VOD' : 'VOD';
+  if (!source.stream && appearance.header_viewers &&
+      appearance.header_category && appearance.header_duration && appearance.header_title)
+    return source.headerText || source.title || source.name;
+  const stream = source.stream || {}, elapsed = Math.floor((Date.now() - Date.parse(stream.started)) / 1000);
+  let duration = stream.duration || '';
+  if (!duration && elapsed >= 0 && stream.live !== false) {
+    duration = [Math.floor(elapsed / 3600), Math.floor(elapsed / 60) % 60, elapsed % 60]
+      .map(value => String(value).padStart(2, '0')).join(':');
+  }
+  const count = stream.live === false ? t('Offline') : typeof stream.viewers === 'number' ?
+    stream.viewers.toLocaleString(language) : stream.viewers || '—';
+  return [appearance.header_viewers && count, appearance.header_duration && duration,
+    appearance.header_category && stream.category, appearance.header_title && (source.title || source.name)].filter(Boolean).join(' - ');
+}
+
+function updateStreamTitles() {
+  const summary = $('stream-titles'), active = new Set(sources.map(source => source.key));
+  for (const [key, entry] of titleRows) {
+    if (active.has(key)) continue;
+    entry.row.remove();
+    titleRows.delete(key);
+  }
+  for (const [index, source] of sources.entries()) {
+    let entry = titleRows.get(source.key);
+    const image = source.name + ' ' + (source.avatar || '');
+    if (!entry) {
+      const row = node('div', undefined, 'stream-title'), label = node('span');
+      row.append(channelIcon(source), label);
+      entry = {row, label, image};
+      titleRows.set(source.key, entry);
+    } else if (entry.image !== image) {
+      entry.row.firstElementChild.replaceWith(channelIcon(source));
+      entry.image = image;
+    }
+    const text = browserHeader(source);
+    if (entry.label.textContent !== text) entry.label.textContent = text;
+    const tooltip = text ? source.name + ' — ' + text : source.name;
+    if (entry.row.title !== tooltip) entry.row.title = tooltip;
+    if (summary.children[index] !== entry.row) summary.insertBefore(entry.row, summary.children[index] || null);
+  }
+}
+
+let pairingWarningShown = false;
 function updateBrowserChat(data) {
   browserReplay = data.replay === true;
   mixedChat = data.mixed === true;
   $('mixed-chat').hidden = browserReplay || mixedChat;
   $('site-chat').hidden = !mixedChat;
   $('live-channels').hidden = !mixedChat;
-  const view = data.appearance || {}, signature = JSON.stringify(view);
-  if (signature !== appearanceSignature) {
-    appearanceSignature = signature;
-    const root = document.documentElement, style = root.style;
-    const number = (key, fallback, min, max) => Math.max(min, Math.min(max, Number(view[key]) || fallback));
-    style.setProperty('--message-size', number('message_font_size',12,7,48) * 4/3 + 'px');
-    style.setProperty('--name-size', number('username_font_size',12,7,48) * 4/3 + 'px');
-    style.setProperty('--time-size', number('timestamp_font_size',12,7,48) * 4/3 + 'px');
-    style.setProperty('--badge-size', number('badge_size',18,10,64) + 'px');
-    style.setProperty('--emote-size', number('emote_size',36,10,96) + 'px');
-    root.classList.toggle('no-timestamps', view.show_timestamps === false);
-    root.classList.toggle('plain-rows', view.alternate_rows === false);
-    root.classList.toggle('compact-rows', view.compact_spacing === true);
-  }
-  const titles = JSON.stringify(sources.map(s => [s.key,s.name,s.avatar,s.headerText,s.title]));
-  if (titles !== titleSignature) {
-    titleSignature = titles;
-    const summary = $('stream-titles');
-    summary.replaceChildren();
-    for (const source of sources) {
-      const row = node('div', undefined, 'stream-title');
-      const text = source.headerText || source.title || source.name;
-      row.title = source.name + (text !== source.name ? ' — ' + text : '');
-      row.append(channelIcon(source), node('span', text));
-      summary.append(row);
-    }
+  $('website-sign-in').hidden = !sources.some(source => source.canSignIn);
+  updateAccountAvatar();
+  desktopAppearance = data.appearance || {};
+  applyBrowserAppearance();
+  updateStreamTitles();
+  if (data.pairingRejected && !pairingWarningShown) {
+    pairingWarningShown = true;
+    showMixedSetup({needsCode:true, online:true, rejected:true});
   }
   drawEngagements(data.panels || []);
   if (mixedChat) drawRelated(data);
 }
 
+function buildAppearanceForm() {
+  const container = $('appearance-fields');
+  container.replaceChildren();
+  for (const [group, fields] of appearanceGroups) {
+    const section = node('fieldset');
+    const legend = node('legend', t(group));
+    section.append(legend);
+    for (const [key, title, fallback, options] of fields) {
+      const label = node('label');
+      const input = node(typeof fallback === 'string' ? 'select' : 'input');
+      input.name = key;
+      if (typeof fallback === 'boolean') {
+        input.type = 'checkbox'; input.checked = appearance[key];
+        label.append(input, node('span', t(title)));
+      } else {
+        if (typeof fallback === 'number') {
+          input.type = 'number'; input.required = true;
+          [input.min, input.max] = options; input.step = options[2] || 1;
+        } else for (const format of options) input.append(node('option', format));
+        input.value = appearance[key];
+        label.append(node('span', t(title)), input);
+      }
+      section.append(label);
+    }
+    container.append(section);
+  }
+}
+
+function showMixedSetup({needsCode, online, rejected}) {
+  $('mixed-code-label').hidden = $('mixed-code').hidden = !needsCode;
+  $('mixed-code').required = !!needsCode;
+  $('mixed-code').value = '';
+  $('mixed-setup-status').textContent = t(rejected ?
+    'The desktop app rejected the code. Generate a new one in Browser extension setup.' :
+    needsCode ? 'Open Browser extension setup in the desktop app and paste its pairing code here.' :
+      'Open the desktop app and select Connect.');
+  if (!$('mixed-setup').open) $('mixed-setup').showModal();
+  if (needsCode && online) $('mixed-code').focus();
+}
+
 function closeChatMenu() {
   $('chat-menu').hidden = true;
   $('chat-menu-button').setAttribute('aria-expanded', 'false');
+}
+
+function updateAccountAvatar() {
+  const source = sources.find(s => s.key === $('channel').value), avatar = $('account-avatar'), avatarUrl = source?.accountAvatar || '';
+  if ((avatar.getAttribute('src') || '') !== avatarUrl) {
+    if (avatarUrl) avatar.src = avatarUrl;
+    else avatar.removeAttribute('src');
+    avatar.hidden = !avatarUrl;
+  }
 }
 
 function updateCharacterCount() {
@@ -877,7 +1176,7 @@ function setupCompletion() {
   field.addEventListener('keyup', event => {
     if (['ArrowLeft','ArrowRight','Home','End'].includes(event.key) && !current(completion)) suggest();
   });
-  channel.addEventListener('change', () => { hide(); updateCharacterCount(); });
+  channel.addEventListener('change', () => { hide(); updateAccountAvatar(); updateCharacterCount(); });
   field.addEventListener('keydown', event => {
     if (event.isComposing) return;
     if (event.key === 'Escape' && !list.hidden) { event.preventDefault(); hide(); return; }
@@ -906,6 +1205,7 @@ function setupCompletion() {
 
 if (browserMode) {
   $('phone-brand').hidden = true;
+  $('account-avatar').addEventListener('error', () => { $('account-avatar').hidden = true; });
   $('disconnect').hidden = true;
   $('stream-titles').hidden = false;
   $('chat-actions').hidden = false;
@@ -930,10 +1230,16 @@ if (browserMode) {
   $('edit-channel').addEventListener('click', closeChatMenu);
   const messages = $('messages');
   messages.addEventListener('pointerenter', event => {
-    if (event.pointerType !== 'mouse' || hoverPaused) return;
+    if (event.pointerType !== 'mouse' || hoverPaused || !appearance.pause_on_hover) return;
     hoverPaused = true; followOnLeave = nearLatest(); $('paused').hidden = false;
   });
-  messages.addEventListener('wheel', () => { if (hoverPaused) followOnLeave = false; }, {passive:true});
+  messages.addEventListener('wheel', event => {
+    if (hoverPaused) followOnLeave = false;
+    if (!event.deltaY || event.ctrlKey || event.metaKey || messages.scrollHeight <= messages.clientHeight) return;
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? appearance.message_font_size * 4/3 : event.deltaMode === 2 ? messages.clientHeight : 1;
+    messages.scrollTop += event.deltaY * unit * appearance.scroll_multiplier;
+  }, {passive:false});
   messages.addEventListener('pointerleave', resumeBrowserLog);
   $('latest').addEventListener('click', () => { messages.scrollTop = messages.scrollHeight; if (hoverPaused) followOnLeave = true; });
   $('messages').addEventListener('scroll', () => { $('latest').hidden = nearLatest(); });
@@ -957,6 +1263,52 @@ if (browserMode) {
   $('website-chat').addEventListener('click', () => { closeChatMenu(); resumeBrowserLog(); browserPort.postMessage({type:'website-chat'}); });
   $('mixed-chat').addEventListener('click', () => { closeChatMenu(); browserPort.postMessage({type:'mixed-chat'}); });
   $('site-chat').addEventListener('click', () => { closeChatMenu(); browserPort.postMessage({type:'site-chat'}); });
+  $('mixed-setup-close').addEventListener('click', () => $('mixed-setup').close());
+  $('mixed-setup-form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (!event.isTrusted) return;
+    const code = $('mixed-code').hidden ? undefined : $('mixed-code').value.trim().toLowerCase();
+    browserPort.postMessage({type:'mixed-chat', code});
+    $('mixed-code').value = '';
+  });
+  $('youtube-sign-in').addEventListener('click', async event => {
+    const source = sources.find(item => item.canSignIn);
+    if (!event.isTrusted || !source) return;
+    try { await post('/api/youtube-sign-in', {source:source.key}); }
+    catch (error) { notify(error.message); }
+  });
+  $('open-appearance').addEventListener('click', () => {
+    closeChatMenu(); buildAppearanceForm(); $('appearance-dialog').showModal();
+  });
+  $('appearance-close').addEventListener('click', () => $('appearance-dialog').close());
+  $('appearance-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const inherited = resolveBrowserAppearance(desktopAppearance);
+    const values = {};
+    for (const [key,, fallback] of appearanceFields) {
+      const field = event.currentTarget.elements.namedItem(key);
+      const value = typeof fallback === 'boolean' ? field.checked : typeof fallback === 'number' ? field.valueAsNumber : field.value;
+      if (value !== inherited[key]) values[key] = value;
+    }
+    try {
+      await extension.storage.local.set({browserAppearance:values});
+      $('appearance-dialog').close();
+    } catch (_) { notify(t('Connection failed.')); }
+  });
+  $('appearance-reset').addEventListener('click', async () => {
+    try {
+      await extension.storage.local.remove('browserAppearance');
+      $('appearance-dialog').close();
+    } catch (_) { notify(t('Connection failed.')); }
+  });
+  extension.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes.browserAppearance) {
+      localAppearance = changes.browserAppearance.newValue || {};
+      applyBrowserAppearance(); updateStreamTitles();
+    }
+    if (changes.browserHighlightedProfiles) updateProfileHighlights(changes.browserHighlightedProfiles.newValue);
+  });
   setupCompletion();
   $('recent-activity').dataset.i18n = 'Recent activity';
   $('activity-title').dataset.i18n = 'Recent activity';
@@ -987,11 +1339,18 @@ if (browserMode) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('chat').hidden) { clearTimeout(timer); poll(); } });
 const params = new URLSearchParams(location.hash.slice(1)); const code = params.get('pair');
 if (!browserMode) history.replaceState(null, '', location.pathname);
+const storedAppearance = browserMode ? extension.storage.local.get(['browserAppearance','browserHighlightedProfiles'])
+  .then(data => {
+    localAppearance = data.browserAppearance || {};
+    updateProfileHighlights(data.browserHighlightedProfiles);
+    applyBrowserAppearance();
+  }).catch(() => {}) : Promise.resolve();
 request('/api/config').then(async data => {
   language = data.language || 'en';
   alertIcons = data.alertIcons || (browserMode ? await fetch('alert-icons.json').then(response => response.json()) : {});
   roleIcons = data.roleIcons || {};
-}).catch(() => {}).finally(() => {
+}).catch(() => {}).finally(async () => {
+  await storedAppearance;
   translate();
   if (browserMode) { $('chat').hidden = false; poll(); }
   else if (code && /^[0-9]{6}$/.test(code)) { $('code').value = code; pair(code); }

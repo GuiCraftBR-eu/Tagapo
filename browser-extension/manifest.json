@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YT-Chatterino",
-  "version": "2.6.4",
+  "version": "2.6.5",
   "description": "Replace the website's live chat or VOD replay. Pair the desktop app for mixed chats and playback sync.",
   "permissions": ["storage"],
   "host_permissions": [

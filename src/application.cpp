@@ -1210,14 +1210,13 @@ void MainWindow::suggestSimilarLive(Source *source, Pane *pane, bool allowTest, 
         QTimer::singleShot(15000, waiter, [waiter, finished] { waiter->deleteLater(); if (finished) finished(); });
         return;
     }
-    const auto candidates = similarChannelCandidates(source->platform == "youtube" ? str(source->header["channel"]) : source->id);
     const bool directYoutube = source->platform == "youtube" && !source->header["live"].toBool() && !source->room().isEmpty();
-    if (candidates.isEmpty() && !directYoutube) { if (finished) finished(); return; }
+    auto requests = similarChannelLookups(source->platform, source->platform == "youtube" ? str(source->header["channel"]) : source->id,
+                                          directYoutube ? source->room() : QString());
+    if (requests.isEmpty()) { if (finished) finished(); return; }
     struct Search {
-        int remaining = 0, next = 0, active = 0;
         bool dismissed = false;
         bool completed = false;
-        QList<QPair<QString, QString>> requests;
         QSet<QString> seen;
         QPointer<QDialog> dialog;
         QPointer<QListWidget> list;
@@ -1297,49 +1296,17 @@ void MainWindow::suggestSimilarLive(Source *source, Pane *pane, bool allowTest, 
             item->setCheckState(Qt::Unchecked); item->setData(Qt::UserRole, row);
             if (!state->dialog->isVisible()) state->dialog->show();
         }
-        if (--state->remaining == 0) {
-            if (state->progress) state->progress->setText(self->cfg.T("Search complete"));
+    };
+    hub.scanSimilarLive(std::move(requests),
+        [state, self, safeSource, safePane] {
+            return self && safeSource && safePane && !state->dismissed && !state->completed && safePane->sources.contains(safeSource);
+        },
+        [finish](QString platform, QString candidate, QJsonArray streams, bool) { finish(platform, candidate, streams); },
+        [state, self, complete] {
+            if (state->progress && self) state->progress->setText(self->cfg.T("Search complete"));
             if (state->dialog && state->list && !state->list->count()) state->dialog->reject();
             complete();
-        }
-    };
-    if (directYoutube)
-        state->requests.append({"youtube_channel", source->room()});
-    for (const auto &candidate : candidates) {
-        if (candidate.size() > 30) continue;
-        for (const auto &platform : QStringList{"twitch", "kick", "youtube"})
-            if (source->platform != platform) state->requests.append({platform, candidate});
-    }
-    state->remaining = state->requests.size();
-    if (!state->remaining) { complete(); return; }
-    auto pump = std::make_shared<std::function<void()>>();
-    std::weak_ptr<std::function<void()>> weakPump = pump;
-    const bool cacheResults = bool(finished);
-    *pump = [this, state, finish, complete, weakPump, self, safeSource, safePane, cacheResults] {
-      if (!self || !safeSource || !safePane || state->dismissed || !safePane->sources.contains(safeSource)) { complete(); return; }
-      auto next = weakPump.lock();
-      if (!next) return;
-      while (!state->completed && !state->dismissed && state->active < 6 && state->next < state->requests.size()) {
-        const auto request = state->requests[state->next++];
-        const QString platform = request.first, candidate = request.second;
-        const QString resultPlatform = platform == "youtube_channel" ? QString("youtube") : platform;
-        const QString cacheKey = platform + ':' + candidate;
-        ++state->active;
-        auto completed = [state, finish, next, self, resultPlatform, candidate, cacheResults, cacheKey](QJsonArray streams) {
-            --state->active;
-            if (self && cacheResults) self->similarRefreshCache[cacheKey] = streams;
-            finish(resultPlatform, candidate, streams);
-            if (!state->completed) (*next)();
-        };
-        if (cacheResults && similarRefreshCache.contains(cacheKey)) {
-            const auto cached = similarRefreshCache.value(cacheKey);
-            QTimer::singleShot(0, this, [completed, cached] { completed(cached); });
-            continue;
-        }
-        hub.similarLive(platform, candidate, [completed](QJsonArray streams, bool) { completed(streams); });
-      }
-    };
-    (*pump)();
+        }, finished ? &similarRefreshCache : nullptr);
 }
 
 void MainWindow::showSettings(QString page) {

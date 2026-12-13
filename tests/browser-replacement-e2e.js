@@ -17,6 +17,10 @@ fs.writeFileSync(background, fs.readFileSync(background, 'utf8').replace('[37367
 const twitch = 'https://www.twitch.tv/creator';
 const youtube = 'https://www.youtube.com/watch?v=abcdefgh123';
 const kick = 'https://kick.com/creator';
+const youtubeLogin = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=' + encodeURIComponent(youtube);
+const ownerAvatar = 'https://yt3.ggpht.com/ytchat-owner-fixture.png';
+const accountAvatar = 'https://yt3.ggpht.com/ytchat-account-fixture.png';
+let youtubeSignedIn = false;
 const replayUrls = [
   'https://www.twitch.tv/videos/12345',
   'https://www.youtube.com/watch?v=VODabcdefgh',
@@ -81,6 +85,10 @@ const actions = '<script>const editor = document.querySelector(".web-editor");' 
   'document.querySelector("[data-a-target=chat-reply-button]")?.addEventListener("click", () => document.body.dataset.replied = "yes");' +
   'submit?.addEventListener("click", () => {const text = editor.innerText.trim(); if (!text) return;' +
   'document.body.dataset.sent = text; document.body.dataset.sentCount = Number(document.body.dataset.sentCount || 0) + 1; editor.textContent = "";});</script>';
+const publicProfile = '<div data-a-target="chat-user-card"></div><script>' +
+  'document.querySelector("[data-a-target=chat-message-username]")?.addEventListener("click", () => {' +
+  'document.querySelector("[data-a-target=chat-user-card]").innerHTML = ' +
+  "'<h3>Viewer</h3><img src=\"" + emote + "\"><p data-a-target=\"viewer-card-account-creation-date\">2020-11-04</p><p data-a-target=\"viewer-card-bio\">Public fixture biography</p>';});</script>";
 const twitchPanels = '<div><span class="chatter-name">Moderator</span><div class="pinned-chat__message">Pinned ' + face + '</div></div>' +
   '<button aria-controls="hype-train-expanded-view" aria-label="Golden Kappa Train">Golden Kappa Train <span role="timer">0:44</span></button>' +
   '<div data-test-selector="poll-banner">What next?</div><div data-test-selector="community-prediction-banner">Will they win?</div>';
@@ -98,7 +106,7 @@ function website(url) {
       (replay ? '' : twitchPanels) + '<div id="log" data-test-selector="chat-scrollable-area__message-container">' +
       twitchRow.replace('Live message', replay ? 'Replay message' : 'Live message') + (replay ? '' : notice) + '</div>' +
       (replay ? '' : '<div class="web-editor" data-a-target="chat-input" contenteditable="true"></div>' +
-        '<button class="web-send" data-a-target="chat-send-button">Send</button>') + '</div>' + media + actions;
+        '<button class="web-send" data-a-target="chat-send-button">Send</button>') + '</div>' + media + actions + (replay ? '' : publicProfile);
   }
   if (u.hostname === 'kick.com') return header +
     '<aside id="channel-chatroom" class="site-chat"><div id="chatroom-messages">' +
@@ -110,9 +118,13 @@ function website(url) {
     '<yt-live-chat-item-list-renderer style="display:block"><div id="items">' +
     '<yt-live-chat-text-message-renderer id="message-1"><span id="author-name">@YTViewer</span><span id="message">' +
     (replay ? 'Replay message' : 'YouTube message') + '</span></yt-live-chat-text-message-renderer></div></yt-live-chat-item-list-renderer>' +
-    (replay ? '' : '<yt-live-chat-message-input-renderer><div class="web-editor" id="input" contenteditable="true"></div>' +
+    (replay || !youtubeSignedIn ? '' : '<yt-live-chat-message-input-renderer><div class="web-editor" id="input" contenteditable="true"></div>' +
       '<div id="send-button"><button class="web-send">Send</button></div></yt-live-chat-message-input-renderer>') + actions;
-  return header + '<ytd-live-chat-frame id="chat" class="site-chat"><iframe title="Site chat" src="/live_chat' +
+  return header + '<ytd-masthead>' + (youtubeSignedIn ?
+    '<button id="avatar-btn"><img src="' + accountAvatar + '" alt=""></button>' :
+    '<a href="' + youtubeLogin + '">Sign in</a>') + '</ytd-masthead>' +
+    '<ytd-video-owner-renderer><a id="avatar"><img src="' + ownerAvatar + '" alt=""></a><div id="channel-name"><a href="/@CreatorLive">Creator Live</a></div></ytd-video-owner-renderer>' +
+    '<ytd-live-chat-frame id="chat" class="site-chat"><iframe title="Site chat" src="/live_chat' +
     (replay ? '_replay' : '') + '?v=' + u.searchParams.get('v') + '"></iframe></ytd-live-chat-frame>' + media;
 }
 
@@ -144,7 +156,12 @@ async function typeAndSend(frame, text) {
   try {
     for (const pattern of ['https://www.twitch.tv/**', 'https://kick.com/**', 'https://www.youtube.com/**'])
       await context.route(pattern, route => route.fulfill({contentType:'text/html', body:website(route.request().url())}));
+    await context.route(youtubeLogin, route => {
+      youtubeSignedIn = true;
+      return route.fulfill({contentType:'text/html', body:'<a href="' + youtube + '">Return to the stream</a>'});
+    });
     await context.route(emote, route => route.fulfill({contentType:'image/png', body:Buffer.from(icons.prime.split(',')[1], 'base64')}));
+    await context.route('https://yt3.ggpht.com/**', route => route.fulfill({contentType:'image/png', body:Buffer.from(icons.prime.split(',')[1], 'base64')}));
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     const page = await context.newPage();
     let chat = await replace(page, twitch, 'Live message');
@@ -152,6 +169,29 @@ async function typeAndSend(frame, text) {
     assert.equal(await worker.evaluate(() => desktop.ready), false);
     assert(await chat.locator('.stream-title > span:last-child').evaluate(el => el.scrollWidth > el.clientWidth));
     assert.equal(await chat.locator('.event-icon').getAttribute('src'), icons.prime);
+    const originalPageCount = context.pages().length;
+    await chatMenu(chat, 'Mixed chats');
+    await chat.locator('#mixed-setup').waitFor({state:'visible'});
+    assert.equal(context.pages().length, originalPageCount, 'Pairing must open in the browser chat panel.');
+    await chat.locator('#mixed-code').fill(code);
+    await chat.getByRole('button', {name:'Connect', exact:true}).click();
+    await chat.getByText('Open the desktop app and select Connect.').waitFor();
+    await chat.locator('#mixed-setup-close').click();
+
+    await chatMenu(chat, 'Appearance');
+    await chat.getByLabel('Message font size (pt)', {exact:true}).fill('15');
+    await chat.getByLabel('Show timestamps', {exact:true}).uncheck();
+    await chat.getByLabel('Show stream title', {exact:true}).uncheck();
+    await chat.getByRole('button', {name:'Apply', exact:true}).click();
+    await chat.locator('html.no-timestamps').waitFor({state:'attached'});
+    assert.equal(await chat.locator('html').evaluate(el => el.style.getPropertyValue('--message-size')), '20px');
+    assert(!((await chat.locator('.stream-title > span:last-child').textContent()).includes(title)));
+    chat = await replace(page, twitch, 'Live message');
+    assert.equal(await chat.locator('html').evaluate(el => el.style.getPropertyValue('--message-size')), '20px');
+    await chatMenu(chat, 'Appearance');
+    await chat.getByRole('button', {name:'Reset', exact:true}).click();
+    await chat.locator('html.no-timestamps').waitFor({state:'detached'});
+    await chat.getByText(title, {exact:false}).waitFor({state:'attached'});
     await chat.locator('.row').filter({hasText:'Live message'}).hover();
     await chat.getByText('Paused', {exact:true}).waitFor();
     await page.locator('#log').evaluate((el, row) =>
@@ -174,7 +214,13 @@ async function typeAndSend(frame, text) {
     await chat.locator('.row').filter({hasText:'Live message'}).locator('.body').click();
     await chat.getByRole('link', {name:'Open profile'}).waitFor();
     assert.equal(await chat.getByRole('link', {name:'Open profile'}).getAttribute('href'), 'https://www.twitch.tv/viewer');
-    await chat.locator('#detail-close').click();
+    await chat.getByText('Public fixture biography').waitFor();
+    await chat.getByText('04/11/2020').waitFor();
+    await chat.getByRole('button', {name:'Highlight', exact:true}).click();
+    await chat.getByRole('button', {name:'Remove highlight', exact:true}).waitFor();
+    await chat.getByRole('button', {name:'Mention', exact:true}).click();
+    assert.equal(await chat.locator('#message').inputValue(), '@viewer ');
+    assert(await chat.locator('#messages .row.profile-highlight').count());
     await page.locator('.web-editor').evaluate(el => { el.textContent = 'Website draft'; });
     await typeAndSend(chat, 'Do not overwrite the draft');
     await chat.getByText('The website chat box has a draft.').waitFor();
@@ -196,6 +242,16 @@ async function typeAndSend(frame, text) {
 
     const youtubePage = await context.newPage();
     const youtubeChat = await replace(youtubePage, youtube, 'YouTube message');
+    assert.equal(await youtubeChat.locator('.stream-title img.channel-icon').getAttribute('src'), ownerAvatar);
+    await youtubeChat.getByRole('button', {name:'Sign in to YouTube'}).click();
+    await youtubePage.waitForURL(youtubeLogin);
+    const returns = await worker.evaluate(() => chrome.storage.session.get(null));
+    assert(Object.values(returns).some(state => state.url === youtube),
+      'The sign-in return must survive background suspension.');
+    await youtubePage.getByRole('link', {name:'Return to the stream'}).click();
+    await youtubeChat.locator('#message').waitFor({timeout:12000});
+    assert.equal(await youtubeChat.locator('#account-avatar').getAttribute('src'), accountAvatar);
+    assert.equal(await worker.evaluate(() => desktop.ready), false);
     await youtubeChat.locator('.row').filter({hasText:'YouTube message'}).click({button:'right'});
     assert.equal(await youtubeChat.locator('#message').inputValue(), '@YTViewer ');
     await typeAndSend(youtubeChat, 'YouTube fixture message');
@@ -255,7 +311,7 @@ async function typeAndSend(frame, text) {
     }, mixed);
     await chat.getByText('Live message', {exact:false}).first().waitFor();
     assert.equal(await chat.getByText('Linked message', {exact:false}).count(), 0);
-    console.log('PASS: standalone native sends and replay on three platforms, mixed channel linking and website sends, profile, hover pause, emote preview, warm engagement and compact header');
+    console.log('PASS: standalone sends and replay, mixed pairing in the panel and linking, appearance persistence, website YouTube sign-in and avatars, desktop-style profiles, hover pause, emotes and warm engagement');
   } finally {
     await context.close();
     if (server.listening) await new Promise(resolve => server.close(resolve));

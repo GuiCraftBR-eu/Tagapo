@@ -415,6 +415,16 @@ async function voteOnTwitchPoll(message) {
 }
 api.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== api.runtime.id) return;
+  if (message?.type === "youtube-site-sign-in") {
+    const url = new URL(location.href);
+    const video = url.searchParams.get("v") || url.pathname.match(/^\/live\/([\w-]{11})\/?$/)?.[1];
+    const signIn = youtubeMastheadSignIn();
+    if (signIn && video === message.video && !youtubeHasReplayChat()) {
+      respond({ok:true});
+      setTimeout(() => location.assign(signIn), 25);
+    } else respond({ok:false});
+    return;
+  }
   if (message?.type === "sync-now") { report(true); return; }
   if (!["open-panel", "vote-poll", "place-prediction", "kick-role"].includes(message?.type) || !isLiveCandidate()) return;
   if (["kick.com", "www.kick.com"].includes(location.hostname.toLowerCase())) {
@@ -463,6 +473,50 @@ function findVideo() {
 function youtubeHasReplayChat() {
   return !!document.querySelector('ytd-live-chat-frame[is-replay], ytm-live-chat-frame[is-replay], iframe[src*="/live_chat_replay"]');
 }
+
+function youtubeMastheadSignIn() {
+  if (!location.hostname.endsWith("youtube.com")) return "";
+  const link = document.querySelector('ytd-masthead a[href*="accounts.google.com"], ytd-masthead a[href^="/signin"], ytm-mobile-topbar-renderer a[href^="/signin"]');
+  if (!link) return "";
+  try {
+    const url = new URL(link.href, location.href);
+    if (url.protocol === "https:" && !url.port && !url.username && !url.password &&
+        ((url.origin === location.origin && url.pathname === "/signin") ||
+        (url.hostname === "accounts.google.com" && /\/(?:ServiceLogin|signin)(?:\/|$)/.test(url.pathname))))
+      return url.href;
+  } catch (_) {}
+  return "";
+}
+
+let headerSnapshot, headerSnapshotAt = 0, headerSnapshotUrl = "";
+function siteStreamMetadata() {
+  const now = Date.now(), url = new URL(location.href);
+  const key = url.pathname + (url.searchParams.get("v") || "");
+  if (key === headerSnapshotUrl && now - headerSnapshotAt < 1400) return headerSnapshot;
+  const youtube = url.hostname.endsWith("youtube.com"), twitch = url.hostname.endsWith("twitch.tv");
+  const read = selector => cleanPollText(document.querySelector(selector)?.textContent, 100);
+  const owner = youtube ? document.querySelector('ytd-video-owner-renderer, ytd-watch-metadata #owner, ytm-slim-owner-renderer') : null;
+  const avatar = youtube ? owner?.querySelector('a#avatar img, #avatar img, yt-avatar-shape img, img#img') :
+    document.querySelector(twitch ? '[data-a-target="stream-avatar"] img, a[data-a-target="channel-header-channel-avatar"] img' :
+      '#channel-username img, [data-testid="channel-avatar"] img, #channel-info img[alt]');
+  const names = youtube ? owner ? cleanPollText(owner.querySelector('#channel-name a, .slim-owner-channel-name')?.textContent, 100) : "" :
+    read(twitch ? '[data-a-target="stream-info-card-component__title"], a[data-a-target="user-display-name"]' : '#channel-username, [data-testid="channel-username"]');
+  const viewText = read(youtube ? '#view-count, #live-view-count' : twitch ?
+    '[data-a-target="animated-channel-viewers-count"], [data-a-target="stream-viewers-count"]' : '[data-testid="viewer-count"]');
+  const started = document.querySelector('meta[itemprop="startDate"]')?.content || "";
+  const account = youtube ? document.querySelector('ytd-masthead #avatar-btn img, ytd-masthead button#avatar-btn yt-img-shadow img') : null;
+  headerSnapshotUrl = key;
+  headerSnapshotAt = now;
+  return headerSnapshot = {
+    name:names, avatar:avatar?.currentSrc || avatar?.getAttribute("src") || "",
+    viewers:viewText.match(/^[\d.,]+(?:\s?(?:[kKmM]\b|mil\b|mi\b))?/)?.[0] || "",
+    started, duration:twitch ? read('[data-a-target="stream-uptime"], [data-test-selector="stream-uptime"]') : "",
+    category:youtube ? "" : read(twitch ? '[data-a-target="stream-game-link"]' : '[data-testid="stream-category"], #channel-category'),
+    signedOut:youtube && !!youtubeMastheadSignIn(),
+    accountAvatar:account?.currentSrc || account?.getAttribute("src") || ""
+  };
+}
+
 function youtubeLiveHint() {
   if (!["www.youtube.com", "youtube.com", "m.youtube.com"].includes(location.hostname.toLowerCase())) return {};
   if (youtubeHasReplayChat()) return {live:false};

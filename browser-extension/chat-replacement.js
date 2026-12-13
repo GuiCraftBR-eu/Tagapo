@@ -118,6 +118,7 @@
     try {
       const state = await extension.runtime.sendMessage({
         type:activate ? "browser-chat-enable" : "browser-chat-probe", url:location.href, replay:mode === "replay",
+        stream:siteStreamMetadata(),
         title:(document.querySelector('ytd-watch-metadata h1, [data-a-target="stream-title"], [data-testid="stream-title"]')?.textContent ||
           document.querySelector('meta[property="og:title"]')?.content || document.title).trim().slice(0, 300)
       });
@@ -135,6 +136,10 @@
     if (message?.type === "browser-chat-visibility" && message.session === mounted?.session)
       show(message.visible === true);
     if (message?.type === "browser-chat-mode-changed") update();
+    if (message?.type === "youtube-sign-in-return" && message.video === new URLSearchParams(location.search).get("v")) {
+      enabledHere = true;
+      update();
+    }
     if (message?.type === "site-replay-available" && location.hostname.endsWith("youtube.com")) {
       const id = new URL(message.url).searchParams.get("v");
       if (id && id === new URLSearchParams(location.search).get("v")) {

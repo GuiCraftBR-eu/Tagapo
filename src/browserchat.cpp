@@ -109,7 +109,6 @@ class BrowserChat : public QObject {
     QStringList checkedLinks;
     QTimer refresh;
     qint64 nextRefresh = 0, lastState = 0;
-    quint64 searchGeneration = 0;
     bool searched = false, searching = false, engagementPending = false;
 
     QString anchorCreator() const {
@@ -234,82 +233,54 @@ class BrowserChat : public QObject {
         emit bridge->browserChatSourcesChanged();
     }
 
-    void discover(bool manual = false) {
+    void discover() {
         if (searching || anchorCreator().isEmpty()) return;
         const auto platform = str(identity["platform"]);
         const auto name = platform == "youtube"
             ? str(websiteAnchor ? bridge->liveItems.value(player)["name"] : anchor->header["channel"])
             : str(identity["id"]);
-        const auto names = similarChannelCandidates(name);
-        const auto linked = members();
-        struct Lookup {
-            QList<QPair<QString, QString>> targets;
-            qsizetype next = 0;
-            int running = 0;
-        };
-        auto lookup = std::make_shared<Lookup>();
-        for (const auto &candidate : names) {
-            if (candidate.size() > 30) continue;
-            for (const auto &other : QStringList{"twitch", "youtube", "kick"})
-                if (other != platform &&
-                    (manual || std::none_of(linked.begin(), linked.end(), [&](const QString &key) { return key.startsWith(other + ':'); })))
-                    lookup->targets.append({other, candidate});
-        }
+        auto requests = similarChannelLookups(platform, name);
         searched = true;
-        if (lookup->targets.isEmpty()) return;
+        if (requests.isEmpty()) return;
         searching = true;
         for (auto it = suggestionTimes.begin(); it != suggestionTimes.end();) {
             if (QDateTime::currentMSecsSinceEpoch() - it.value() < 90000) { ++it; continue; }
             suggestions.remove(it.key());
             it = suggestionTimes.erase(it);
         }
-        const auto generation = ++searchGeneration;
-        QTimer::singleShot(35000, this, [this, generation] {
-            if (searchGeneration == generation && searching) {
-                ++searchGeneration;
-                searching = false;
-            }
-        });
-        auto pump = std::make_shared<std::function<void()>>();
-        *pump = [self = QPointer<BrowserChat>(this), lookup, generation, weak = std::weak_ptr(pump)] {
-            const auto next = weak.lock();
-            if (!self || !next || self->searchGeneration != generation) return;
-            while (lookup->running < 3 && lookup->next < lookup->targets.size()) {
-                const auto [platform, name] = lookup->targets[lookup->next++];
-                ++lookup->running;
-                self->bridge->hub->similarLive(platform, name, [self, lookup, next, generation, platform, name](QJsonArray matches, bool failed) {
-                    if (!self || self->searchGeneration != generation) return;
-                    QSet<QString> found;
-                    for (const auto &match : matches) {
-                        auto row = match.toObject();
-                        const auto id = str(row["id"]);
-                        const auto stable = platform == "youtube" ? str(row["channel_id"]) : id;
-                        if (stable.isEmpty() || id.isEmpty() || str(VodBridge::identifyLive(streamUrl(platform, id))["id"]) != id ||
-                            (platform == "youtube" && !youtubeChannel(stable))) continue;
-                        const auto key = platform + ':' + stable;
-                        found.insert(key);
-                        if (self->suggestions.size() < 24 || self->suggestions.contains(key)) {
-                            row["key"] = key; row["platform"] = platform; row["name"] = name;
-                            row["url"] = streamUrl(platform, id).toString();
-                            self->suggestions.insert(key, row);
-                            self->suggestionTimes.insert(key, QDateTime::currentMSecsSinceEpoch());
-                        }
+        const auto self = QPointer<BrowserChat>(this);
+        bridge->hub->scanSimilarLive(std::move(requests), [self] { return bool(self); },
+            [self](QString platform, QString candidate, QJsonArray matches, bool failed) {
+                if (!self) return;
+                QSet<QString> found;
+                for (const auto &match : matches) {
+                    auto row = match.toObject();
+                    const auto id = str(row["id"]);
+                    const auto url = streamUrl(platform, id);
+                    const auto stable = platform == "youtube" ? str(row["channel_id"]) : id;
+                    if (stable.isEmpty() || id.isEmpty() || str(VodBridge::identifyLive(url)["id"]) != id ||
+                        (platform == "youtube" && !youtubeChannel(stable))) continue;
+                    const auto key = platform + ':' + stable;
+                    found.insert(key);
+                    if (self->suggestions.size() < 24 || self->suggestions.contains(key)) {
+                        row["key"] = key;
+                        row["platform"] = platform;
+                        row["candidate"] = candidate;
+                        const auto channelName = str(row["channel_name"]);
+                        row["name"] = channelName.isEmpty() ? candidate : channelName;
+                        row["url"] = url.toString();
+                        self->suggestions.insert(key, row);
+                        self->suggestionTimes.insert(key, QDateTime::currentMSecsSinceEpoch());
                     }
-                    if (!failed) {
-                        for (auto it = self->suggestions.begin(); it != self->suggestions.end();) {
-                            if (it.value()["platform"] == platform && it.value()["name"] == name && !found.contains(it.key())) {
-                                self->suggestionTimes.remove(it.key());
-                                it = self->suggestions.erase(it);
-                            } else ++it;
-                        }
-                    }
-                    --lookup->running;
-                    if (!lookup->running && lookup->next == lookup->targets.size()) self->searching = false;
-                    else (*next)();
-                });
-            }
-        };
-        (*pump)();
+                }
+                if (failed) return;
+                for (auto it = self->suggestions.begin(); it != self->suggestions.end();) {
+                    if (it.value()["platform"] == platform && it.value()["candidate"] == candidate && !found.contains(it.key())) {
+                        self->suggestionTimes.remove(it.key());
+                        it = self->suggestions.erase(it);
+                    } else ++it;
+                }
+            }, [self] { if (self) self->searching = false; });
     }
 
     void maintain() {
@@ -338,6 +309,12 @@ class BrowserChat : public QObject {
             row["url"] = (replay ? source->vodUrl : streamUrl(source->platform, source->id)).toString();
             row["creator"] = replay ? QString() : creatorKey(source);
             row["headerText"] = paneStreamTitle(source, *bridge->hub->cfg);
+            if (!replay) {
+                QJsonObject stream{{"category", source->header["category"]}, {"started", source->header["started_at"]}};
+                if (source->header.contains("viewers")) stream["viewers"] = source->header["viewers"];
+                if (source->header.contains("live")) stream["live"] = source->header["live"];
+                row["stream"] = stream;
+            }
             if (replay) row["modes"] = source->header["vod_status"];
             if (source->platform == "twitch" && str(bridge->hub->accounts->twitch["access_token"]).isEmpty())
                 row["readOnly"] = true;
@@ -351,7 +328,9 @@ class BrowserChat : public QObject {
         const auto appearance = bridge->hub->cfg->appearance();
         QJsonObject display;
         for (const auto &key : QStringList{"message_font_size", "username_font_size", "timestamp_font_size",
-                                          "emote_size", "badge_size", "show_timestamps", "alternate_rows", "compact_spacing"})
+                                          "emote_size", "badge_size", "show_timestamps", "alternate_rows", "compact_spacing",
+                                          "header_viewers", "header_duration", "header_category", "header_title",
+                                          "time_format", "date_format", "scroll_multiplier"})
             if (appearance.contains(key)) display[key] = appearance.value(key);
         data["appearance"] = display;
         if (replay) return data;
@@ -445,7 +424,7 @@ class BrowserChat : public QObject {
             if (!searching) {
                 nextRefresh = QDateTime::currentMSecsSinceEpoch() + 60000;
                 refreshLinks();
-                discover(true);
+                discover();
             }
             done(200, {{"ok", true}, {"searching", searching}}); return;
         }

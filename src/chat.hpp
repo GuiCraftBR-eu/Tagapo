@@ -5,6 +5,8 @@
 namespace yc {
 class Hub;
 QStringList similarChannelCandidates(QString name);
+QList<QPair<QString, QString>> similarChannelLookups(const QString &platform, const QString &name,
+                                                    const QString &youtubeChannel = {});
 QStringList chatCommandNames(const QString &platform);
 class VodReplay;
 class TwitchAutoMod;
@@ -260,6 +262,9 @@ class Hub : public QObject {
     void followSince(Source *source, QString userId, JsonCallback done);
     void savedStreams(QJsonObject saved, JsonCallback done);
     void similarLive(const QString &platform, const QString &candidate, std::function<void(QJsonArray, bool)> done);
+    void scanSimilarLive(QList<QPair<QString, QString>> requests, std::function<bool()> active,
+                         std::function<void(QString, QString, QJsonArray, bool)> result,
+                         std::function<void()> finished, QHash<QString, QJsonArray> *cache = nullptr);
     void youtubeChannelByName(QString name, JsonCallback done);
     void sound(bool live = false, bool force = false);
     void messageAlert(Source *source, const Message &message);

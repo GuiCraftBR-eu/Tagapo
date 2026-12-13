@@ -11,12 +11,29 @@ const endpoints = [37367, 37368].map(port => ({port, socket:null, retry:null, re
 const desktop = endpoints[0];
 const browserChats = new Map();
 const browserChatChoices = new Map();
+const signInReturns = new Map();
+const signInReturnPrefix = "youtube-sign-in-return:";
+const signInReturnsLoaded = api.storage.session?.get(null).then(items => {
+  for (const [key, value] of Object.entries(items)) {
+    if (!key.startsWith(signInReturnPrefix)) continue;
+    if (value.expires > Date.now()) signInReturns.set(Number(key.slice(signInReturnPrefix.length)), value);
+    else api.storage.session.remove(key).catch(() => {});
+  }
+}).catch(() => {}) ?? Promise.resolve();
 let browserChatSettings = {}, pairingFailed = false;
 const browserSettingsLoaded = api.storage.local.get(["replaceLiveChat", "browserChatCode"])
   .then(settings => { browserChatSettings = settings; }).catch(() => {});
 
 function chatUrl(raw, replay) { return replay ? vodUrl(raw) : liveUrl(raw); }
 function chatState(tab, replay) { return (replay ? states : liveStates).get(tab); }
+function saveSignInReturn(tab, state) {
+  const key = signInReturnPrefix + tab;
+  if (state) {
+    signInReturns.set(tab, state);
+    return api.storage.session?.set({[key]:state}).catch(() => {});
+  }
+  if (signInReturns.delete(tab)) return api.storage.session?.remove(key).catch(() => {});
+}
 function showBrowserChat(tab, url) {
   const choice = browserChatChoices.get(tab);
   return choice?.url === url ? choice.show : browserChatSettings.replaceLiveChat === true;
@@ -33,6 +50,27 @@ function closeBrowserChat(tab) {
   if (chat.port) chat.port.disconnect();
   if (chat.mixed) sendTo(desktop, {type:"browser-chat", op:"close", tab, session:chat.session, request:0});
 }
+
+async function chooseMixedChat(tab, chat, submittedCode) {
+  if (submittedCode !== undefined) {
+    if (typeof submittedCode !== "string" || !/^[a-f0-9]{64}$/.test(submittedCode)) return;
+    await api.storage.local.set({browserChatCode:submittedCode});
+    browserChatSettings.browserChatCode = submittedCode;
+    pairingFailed = false;
+  }
+  if (browserChats.get(tab) !== chat) return;
+  const needsCode = !browserChatSettings.browserChatCode || pairingFailed;
+  const online = desktop.ready && desktop.browserChat;
+  if (needsCode || !online) {
+    browserChatChoices.set(tab, {url:chat.url, show:true, mixed:false});
+    chat.port.postMessage({type:"mixed-setup", needsCode, online, rejected:pairingFailed});
+    return;
+  }
+  browserChatChoices.set(tab, {url:chat.url, show:true, mixed:true});
+  chat.port.postMessage({type:"mixed-ready"});
+  api.tabs.sendMessage(tab, {type:"browser-chat-mode-changed"}, {frameId:0}).catch(() => {});
+}
+
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   for (const key of ["replaceLiveChat", "browserChatCode"]) {
@@ -71,11 +109,14 @@ api.runtime.onConnect.addListener(port => {
     }
     if (message?.type === "mixed-chat" || message?.type === "site-chat") {
       if (chat.replay || !chat.rendered || !showBrowserChat(tab, chat.url)) return;
-      const mixed = message.type === "mixed-chat";
-      browserChatChoices.set(tab, {url:chat.url, show:true, mixed});
-      if (mixed && (!browserChatSettings.browserChatCode || pairingFailed || !desktop.ready || !desktop.browserChat))
-        api.tabs.create({url:api.runtime.getURL("popup.html") + "#pair"}).catch(() => {});
-      else api.tabs.sendMessage(tab, {type:"browser-chat-mode-changed"}, {frameId:0}).catch(() => {});
+      if (message.type === "mixed-chat") {
+        chooseMixedChat(tab, chat, message.code).catch(() => {
+          if (browserChats.get(tab) === chat) chat.port.postMessage({type:"mixed-setup", online:false});
+        });
+      } else {
+        browserChatChoices.set(tab, {url:chat.url, show:true, mixed:false});
+        api.tabs.sendMessage(tab, {type:"browser-chat-mode-changed"}, {frameId:0}).catch(() => {});
+      }
       return;
     }
     if (message?.type === "state-rendered") {
@@ -115,7 +156,10 @@ async function browserChatResponse(data) {
   if (!chat?.port || chat.session !== data.session) return;
   if (data.request === 0) {
     chat.opened = data.status === 200;
-    if (data.status === 401) pairingFailed = true;
+    if (data.status === 401) {
+      pairingFailed = true;
+      browserChatChoices.set(data.tab, {url:chat.url, show:true, mixed:false, rejected:true});
+    }
     chat.port.postMessage({type:"open", status:data.status, body:data.body});
     if (!chat.opened) closeBrowserChat(data.tab);
     return;
@@ -133,14 +177,23 @@ async function browserChatResponse(data) {
   if (data.status === 401) closeBrowserChat(data.tab);
 }
 
-function siteSource(url, replay, title = "", name = "") {
+function safeAvatar(value) {
+  if (typeof value !== "string" || value.length > 1400) return "";
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.port && !url.username && !url.password ? url.href : "";
+  } catch (_) { return ""; }
+}
+
+function siteSource(url, replay, title = "", name = "", metadata = {}) {
   const page = new URL(url);
   const platform = page.hostname.endsWith("youtube.com") ? "youtube" : page.hostname.endsWith("twitch.tv") ? "twitch" : "kick";
   const id = platform === "youtube" ? page.searchParams.get("v") : page.pathname.split("/").filter(Boolean).at(-1);
   const key = replay ? platform + "-replay:" + id : platform === "youtube" ? id : platform + ":" + id;
   const label = platform === "youtube" ? "YouTube" : platform === "twitch" ? "Twitch" : "Kick";
-  name ||= platform !== "youtube" && !replay ? id : label;
-  return {key, platform, url, site:true, name, title, headerText:(replay ? "VOD - " : "") + (title || name)};
+  name ||= metadata.name || (platform !== "youtube" && !replay ? id : label);
+  return {key, platform, url, site:true, name, title, avatar:metadata.avatar, accountAvatar:metadata.accountAvatar,
+    headerText:(replay ? "VOD - " : "") + (title || name), stream:metadata};
 }
 
 async function siteCall(tab, source, replay, details) {
@@ -170,13 +223,15 @@ function sitePanels(tab, source, panes = []) {
 }
 
 async function siteState(tab, chat, after, revision) {
-  const source = siteSource(chat.url, chat.replay, chat.title, liveStates.get(tab)?.name);
+  const source = siteSource(chat.url, chat.replay, chat.title, liveStates.get(tab)?.name, chat.metadata);
   const result = await siteCall(tab, source, chat.replay, {action:"state", after, revision});
   const state = result?.status === 200 ? result.body : {};
   source.readOnly = chat.replay || state.readOnly === true;
+  source.canSignIn = source.platform === "youtube" && !chat.replay && source.readOnly && chat.metadata?.signedOut === true;
   if (state.readOnly && !chat.replay) source.modes = "Sign in on the website to chat.";
   return {...state, sources:[source], live:!chat.replay, replay:chat.replay, ready:state.ready === true,
-    panels:chat.replay ? [] : sitePanels(tab, source, state.panels)};
+    panels:chat.replay ? [] : sitePanels(tab, source, state.panels),
+    pairingRejected:browserChatChoices.get(tab)?.rejected === true};
 }
 
 async function mixedState(tab, chat, url, desktopState) {
@@ -213,6 +268,17 @@ function nativeAction(tab, chat, message, url) {
   const key = message.body?.source || url.searchParams.get("source");
   const row = chat.log?.rows.find(entry => entry.message.seq === Number(message.body?.seq || url.searchParams.get("seq")));
   const target = chat.sources?.find(source => source.key === key);
+  if (action === "youtube-sign-in" && message.method === "POST") {
+    if (!target?.site || !target.canSignIn) return Promise.resolve({status:409, body:{error:"Action unavailable."}});
+    return signInReturnsLoaded.then(async () => {
+      await saveSignInReturn(tab, {url:target.url, expires:Date.now() + 15 * 60 * 1000, navigated:false});
+      const result = await api.tabs.sendMessage(tab, {type:"youtube-site-sign-in",
+        video:new URL(target.url).searchParams.get("v")}, {frameId:0}).catch(() => null);
+      if (result?.ok) return {status:200, body:result};
+      saveSignInReturn(tab);
+      return {status:409, body:{error:"Sign in on the website to chat."}};
+    });
+  }
   if (action === "send") {
     if (message.method !== "POST" || chat.replay || !target)
       return Promise.resolve({status:403, body:{error:"Invalid channel."}});
@@ -231,8 +297,9 @@ function nativeAction(tab, chat, message, url) {
     return Promise.resolve({status:200, body:{language:(globalThis.navigator?.language || "").toLowerCase().startsWith("pt") ? "pt-BR" : "en"}});
   if (target?.site && !chat.replay && message.method === "POST" && ["vote", "predict", "open-prediction"].includes(action))
     return siteEngagement(tab, target, action, message.body);
-  if (target?.site && ["emotes", "completion", "user-history"].includes(action))
-    return siteCall(tab, target, chat.replay, {action, prefix:url.searchParams.get("prefix"), seq:row?.original ?? url.searchParams.get("seq")});
+  if (target?.site && ["emotes", "completion", "user-history", "profile"].includes(action))
+    return siteCall(tab, target, chat.replay, {action, prefix:url.searchParams.get("prefix"),
+      seq:row?.original ?? url.searchParams.get("seq"), mention:url.searchParams.get("mention")});
   if (!chat.mixed || target?.site) return Promise.resolve({status:404, body:{error:"Action unavailable."}});
   return null;
 }
@@ -579,11 +646,18 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
     return;
   }
   if (message.type === "browser-chat-probe" || message.type === "browser-chat-enable") {
-    browserSettingsLoaded.then(() => {
+    browserSettingsLoaded.then(async () => {
       const replay = message.replay === true;
       const url = chatUrl(message.url, replay);
       const sameOrigin = url && new URL(sender.url).origin === new URL(message.url).origin;
       if (!sameOrigin || (sender.tab.url && chatUrl(sender.tab.url, replay) !== url)) { respond({}); return; }
+      if (url.startsWith("https://www.youtube.com/")) await signInReturnsLoaded;
+      const returnTo = signInReturns.get(tab);
+      if (returnTo && (returnTo.expires <= Date.now() || (!replay && returnTo.navigated && returnTo.url === url))) {
+        saveSignInReturn(tab);
+        if (returnTo.expires > Date.now())
+          browserChatChoices.set(tab, {url, show:true, mixed:false});
+      }
       if (message.type === "browser-chat-enable")
         browserChatChoices.set(tab, {...browserChatChoices.get(tab), url, show:true});
       if (chatState(tab, replay)?.url !== url) {
@@ -603,6 +677,12 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
         browserChats.set(tab, chat);
       }
       chat.title = typeof message.title === "string" ? message.title.slice(0, 300) : "";
+      const supplied = message.stream || {};
+      const short = (value, size) => typeof value === "string" ? value.trim().slice(0, size) : "";
+      chat.metadata = {name:short(supplied.name, 100), avatar:safeAvatar(supplied.avatar),
+        category:short(supplied.category, 100), viewers:short(supplied.viewers, 35),
+        started:short(supplied.started, 35), duration:short(supplied.duration, 24),
+        signedOut:supplied.signedOut === true, accountAvatar:safeAvatar(supplied.accountAvatar)};
       respond({session:chat.session, replay:chat.replay, visible:chat.ready && chat.rendered && showBrowserChat(tab, url) && now - chat.updated < 5000});
     }).catch(() => respond({}));
     return true;
@@ -644,7 +724,13 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
     } else {
       youtubeFrames.delete(tab);
     }
-    liveStates.set(tab,state); connect(); send(state); return;
+    liveStates.set(tab,state); connect(); send(state);
+    if (url.startsWith("https://www.youtube.com/")) signInReturnsLoaded.then(() => {
+      const returnTo = signInReturns.get(tab);
+      if (returnTo?.navigated && returnTo.url === url && returnTo.expires > Date.now())
+        api.tabs.sendMessage(tab, {type:"youtube-sign-in-return", video:new URL(url).searchParams.get("v")}, {frameId:0}).catch(() => {});
+    });
+    return;
   }
   if (message.type !== "vod-state") return;
   let pageOrigin, currentOrigin;
@@ -662,6 +748,13 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
   states.set(tab, state); connect(); send(state);
   if (state.seek) states.set(tab, {...state, seek:false});
 });
-api.tabs.onRemoved.addListener(closeTab);
+api.tabs.onRemoved.addListener(tab => { closeTab(tab); signInReturnsLoaded.then(() => saveSignInReturn(tab)); });
 
-api.tabs.onUpdated.addListener((tab, info) => { if (info.status === "loading") closeTab(tab); });
+api.tabs.onUpdated.addListener((tab, info) => {
+  if (info.status !== "loading") return;
+  signInReturnsLoaded.then(() => {
+    const returnTo = signInReturns.get(tab);
+    if (returnTo && !returnTo.navigated) saveSignInReturn(tab, {...returnTo, navigated:true});
+  });
+  closeTab(tab);
+});

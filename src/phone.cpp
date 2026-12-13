@@ -262,6 +262,7 @@ QJsonObject PhoneServer::renderMessage(const Message &m) const {
     const auto tint = highlight(m, *hub->cfg, hub->accounts->names());
     return {{"seq", double(m.seq)}, {"source", m.source}, {"name", m.name}, {"login", m.login},
             {"text", text}, {"time", timestamp},
+            {"stamp", m.replayOffsetMs < 0 && m.stamp.isValid() ? double(m.stamp.toMSecsSinceEpoch()) : 0.0},
             {"color", userColor(m).name()},
             {"highlight", tint.isValid() ? tint.name(QColor::HexRgb) : QString()},
             {"system", m.system}, {"deleted", m.deleted},
@@ -429,7 +430,7 @@ void PhoneServer::chatRequest(QByteArray method, QUrl target, const QJsonObject 
         done(401, {{"error", "Pair again on your PC."}}); return;
     }
     const auto path = target.path();
-    if (method == "GET" && (path == "/api/thread" || path == "/api/user-history")) {
+    if (method == "GET" && (path == "/api/thread" || path == "/api/user-history" || path == "/api/profile")) {
         const QUrlQuery query(target);
         auto *source = allowedSource(query.queryItemValue("source", QUrl::FullyDecoded));
         bool ok = false;
@@ -440,13 +441,52 @@ void PhoneServer::chatRequest(QByteArray method, QUrl target, const QJsonObject 
         }
         Message selected = anchor;
         QString mentionedName;
-        if (path == "/api/user-history" && query.hasQueryItem("mention")) {
+        if (path != "/api/thread" && query.hasQueryItem("mention")) {
             bool mentionOk = false;
             const int index = query.queryItemValue("mention").toInt(&mentionOk);
             if (!mentionOk || index < 0 || index >= messageMentions(anchor).size()) {
                 done(400, {{"error", "Invalid mention."}}); return;
             }
             selected = resolveMention(anchor, source, index, &mentionedName);
+        }
+        if (path == "/api/profile") {
+            const auto who = QPointer<Source>(source);
+            const auto live = QPointer<PhoneServer>(this);
+            const auto platform = source->platform;
+            QJsonObject profile{{"name", selected.name}, {"login", selected.login}, {"uid", selected.uid},
+                                {"avatar", safeImage({selected.avatar})}, {"badges", renderMessage(selected)["badges"]},
+                                {"badgeInfo", selected.badgeInfo}, {"platform", platform}};
+            static const QRegularExpression channelId("^UC[A-Za-z0-9_-]{22}$");
+            const auto login = stripAt(selected.login);
+            if (platform == "youtube" && channelId.match(selected.uid).hasMatch())
+                profile["profileUrl"] = "https://www.youtube.com/channel/" + selected.uid;
+            else if (platform == "twitch" && !twitchLogin("@" + login).isEmpty())
+                profile["profileUrl"] = "https://www.twitch.tv/" + login;
+            else if (platform == "kick" && !kickLogin("kick:" + login).isEmpty())
+                profile["profileUrl"] = "https://kick.com/" + login;
+            hub->profile(source, selected, [live, who, platform, profile, done](QJsonObject data, QString) mutable {
+                if (!live || !who) return;
+                const auto avatar = safeImage({str(data["profile_image_url"])});
+                if (!avatar.isEmpty()) profile["avatar"] = avatar;
+                if (platform == "twitch") {
+                    profile["created"] = data["created_at"];
+                    profile["followers"] = data["followers"];
+                    profile["bio"] = str(data["description"]).left(240);
+                } else if (platform == "youtube") {
+                    const auto snippet = data["snippet"].toObject(), stats = data["statistics"].toObject();
+                    profile["created"] = snippet["publishedAt"];
+                    if (!stats["hiddenSubscriberCount"].toBool()) profile["subscribers"] = stats["subscriberCount"];
+                    profile["bio"] = str(snippet["description"]).left(240);
+                    const auto image = safeImage(imageUrls(snippet["thumbnails"]));
+                    if (!image.isEmpty()) profile["avatar"] = image;
+                }
+                const auto uid = str(data["id"]).isEmpty() ? str(profile["uid"]) : str(data["id"]);
+                live->hub->followSince(who, uid, [done, profile](QJsonObject following, QString) mutable {
+                    if (following["status"] == "following") profile["since"] = following["date"];
+                    done(200, {{"user", profile}});
+                });
+            });
+            return;
         }
         QVector<Message> history;
         QString displayName = selected.name.isEmpty() ? mentionedName : selected.name;
