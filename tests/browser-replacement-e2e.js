@@ -17,6 +17,8 @@ fs.writeFileSync(background, fs.readFileSync(background, 'utf8').replace('[37367
 
 const twitch = 'https://www.twitch.tv/creator';
 const youtube = 'https://www.youtube.com/watch?v=abcdefgh123';
+const twitchWithoutChat = 'https://www.twitch.tv/videos/99999';
+const youtubeWithoutChat = 'https://www.youtube.com/watch?v=NoChat12345';
 const kick = 'https://kick.com/creator';
 const youtubeLogin = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=' + encodeURIComponent(youtube);
 const ownerAvatar = 'https://yt3.ggpht.com/ytchat-owner-fixture.png';
@@ -36,7 +38,7 @@ const server = http.createServer();
 const bridgeClients = new Set();
 const bridgeReady = JSON.stringify({type:'ready', browserChat:true});
 let desktopAvailable = false;
-const linked = {key:'abcdefgh123', creator:'youtube:UC1234567890123456789012', name:'Creator Live', platform:'youtube', url:youtube};
+const linked = {key:'abcdefgh123', creator:'youtube:UC1234567890123456789012', name:'Creator Live', platform:'youtube', url:youtube, avatar:ownerAvatar};
 const offline = {key:'kick:creatoroffline', creator:'kick:creatoroffline', name:'Creator Offline', platform:'kick',
   avatar:ownerAvatar, title:'Next stream tomorrow', stream:{live:false}};
 server.on('upgrade', (req, socket, head) => {
@@ -115,6 +117,7 @@ function website(url) {
   const replay = replayUrls.includes(url) || u.pathname === '/live_chat_replay';
   const media = replay ? '<video controls style="width:480px;height:270px"></video>' : '';
   const header = style + '<meta property="og:title" content="' + title + '"><button id="outside">Outside chat</button>';
+  if (url === twitchWithoutChat) return header + '<div class="site-chat video-chat">Chat replay unavailable</div><video controls style="width:480px;height:270px"></video>';
   if (u.hostname === 'www.twitch.tv') {
     const notice = '<div class="chat-line__message"><span data-a-target="chat-message-username">Member</span>' +
       '<span class="user-notice-line__message">Subscribed with Prime</span><span class="text-fragment">Prime live</span></div>';
@@ -131,6 +134,8 @@ function website(url) {
     '<span data-testid="message-content">' + (replay ? 'Replay message' : 'Kick message') + '</span></div></div>' +
     (replay ? '' : '<div class="web-editor" data-testid="chat-input" contenteditable="true"></div>' +
       '<button class="web-send" id="send-message-button">Send</button>') + '</aside>' + media + actions;
+  if (u.pathname === '/live_chat' && u.searchParams.get('v') === 'NoChat12345')
+    return header + '<p>Chat disabled for this stream</p>';
   if (u.pathname.startsWith('/live_chat')) return header +
     '<yt-live-chat-item-list-renderer style="display:block"><div id="items">' +
     '<yt-live-chat-text-message-renderer id="message-1"><span id="author-name">@YTViewer</span><span id="message">' +
@@ -138,13 +143,16 @@ function website(url) {
     (replay || !youtubeSignedIn ? '' : '<yt-live-chat-message-input-renderer>' +
       '<div id="input" contenteditable="true" hidden></div><div class="web-editor" id="input" role="textbox" contenteditable="plaintext-only"></div>' +
       '<div id="send-button"><button class="web-send" data-delayed hidden>Send</button></div></yt-live-chat-message-input-renderer>') + actions;
+  const frameUrl = '/live_chat' + (replay ? '_replay' : '') + '?v=' + u.searchParams.get('v');
+  const frame = url === youtubeWithoutChat ?
+    '<iframe title="Site chat"></iframe><script>document.querySelector("iframe").contentWindow.location.replace(' +
+      JSON.stringify(frameUrl) + ');</script>' : '<iframe title="Site chat" src="' + frameUrl + '"></iframe>';
   return header + '<ytd-masthead>' + (youtubeSignedIn ?
     '<button id="avatar-btn"><img src="' + accountAvatar + '" alt=""></button>' :
     '<a href="' + youtubeLogin + '">Sign in</a>') + '</ytd-masthead>' +
     '<ytd-video-owner-renderer><a id="avatar"><img src="' + ownerAvatar + '" alt=""></a><div id="channel-name"><a href="/@CreatorLive">Creator Live</a></div></ytd-video-owner-renderer>' +
     '<div id="view-count" aria-label="43,509 watching">12345678901234567890123456789</div>' +
-    '<ytd-live-chat-frame id="chat" class="site-chat"><iframe title="Site chat" src="/live_chat' +
-    (replay ? '_replay' : '') + '?v=' + u.searchParams.get('v') + '"></iframe></ytd-live-chat-frame>' + media;
+    '<ytd-live-chat-frame id="chat" class="site-chat">' + frame + '</ytd-live-chat-frame>' + media;
 }
 
 async function replace(page, url, message) {
@@ -185,6 +193,23 @@ async function typeAndSend(frame, text) {
     await context.route('https://yt3.ggpht.com/**', route => route.fulfill({contentType:'image/png', body:Buffer.from(icons.prime.split(',')[1], 'base64')}));
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     const page = await context.newPage();
+    const websiteSwitch = page.getByRole('button', {name:'YT-Chatterino', exact:true});
+    await page.goto(twitchWithoutChat);
+    await page.getByText('Chat replay unavailable').waitFor();
+    await delay(1500);
+    assert.equal(await websiteSwitch.count(), 0);
+    assert.equal(await page.locator(label).count(), 0);
+    await page.goto(youtubeWithoutChat);
+    const disabledChat = page.frameLocator('iframe[title="Site chat"]');
+    await disabledChat.getByText('Chat disabled for this stream').waitFor();
+    await delay(2200);
+    assert.equal(await websiteSwitch.count(), 0);
+    await disabledChat.locator('body').evaluate(body => {
+      body.insertAdjacentHTML('beforeend', '<yt-live-chat-item-list-renderer><div id="items"></div></yt-live-chat-item-list-renderer>');
+    });
+    await websiteSwitch.waitFor();
+    await disabledChat.locator('yt-live-chat-item-list-renderer').evaluate(log => log.remove());
+    await websiteSwitch.waitFor({state:'detached'});
     let chat = await replace(page, twitch, 'Live message');
     assert.equal(context.pages().length, 2, 'The site button must work without opening pairing setup.');
     assert.equal(await worker.evaluate(() => desktop.ready), false);
@@ -312,6 +337,15 @@ async function typeAndSend(frame, text) {
     await youtubeChat.getByText('Members-only chat', {exact:true}).waitFor();
     assert.equal(await youtubeChat.getByRole('button', {name:'Sign in to YouTube'}).count(), 0);
     await youtubeChat.getByRole('button', {name:'Open YouTube chat'}).waitFor();
+    const modeHandle = youtubeChat.getByRole('separator', {name:'Chat mode height'});
+    await modeHandle.press('End');
+    await youtubeChat.locator('#status').waitFor({state:'hidden'});
+    assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get('browserChatModeLines')).browserChatModeLines), 0);
+    await modeHandle.press('ArrowDown');
+    await youtubeChat.getByText('Members-only chat', {exact:true}).waitFor();
+    assert.equal(await modeHandle.getAttribute('aria-valuenow'), '1');
+    await modeHandle.dblclick();
+    await youtubeChat.getByText('Members-only chat', {exact:true}).waitFor();
     await websiteYouTube.locator('.web-editor').evaluate(editor => {
       editor.removeAttribute('aria-disabled');
       editor.nextElementSibling.remove();
@@ -352,6 +386,10 @@ async function typeAndSend(frame, text) {
     await chat.getByText('Live message', {exact:false}).first().waitFor();
     const offlineTitle = chat.locator('.stream-title').filter({hasText:'Offline - Next stream tomorrow'});
     assert.equal(await offlineTitle.locator('img').getAttribute('src'), ownerAvatar);
+    await offlineTitle.locator('img').hover();
+    const channelTip = chat.getByRole('tooltip').filter({hasText:'Kick · Channel'});
+    await channelTip.getByText(offline.name, {exact:true}).waitFor();
+    assert.equal(await channelTip.locator('img').getAttribute('src'), ownerAvatar);
     await chat.getByRole('button', {name:'Choose emote'}).click();
     await chat.getByText('Subscriber emotes enabled for @viewer').waitFor();
     await chat.getByRole('button', {name:'Next', exact:true}).click();
@@ -368,6 +406,9 @@ async function typeAndSend(frame, text) {
     await chat.getByRole('button', {name:'Link', exact:true}).click();
     await chat.locator('#related-close').click();
     await chat.getByText('Linked message', {exact:false}).waitFor();
+    const linkedIcon = chat.locator('#messages .row').filter({hasText:'Linked message'}).locator('[data-channel-icon]');
+    await linkedIcon.focus();
+    await chat.getByRole('tooltip').filter({hasText:'YouTube · Channel'}).getByText(linked.name, {exact:true}).waitFor();
     await chat.locator('#channel').selectOption(linked.key);
     await typeAndSend(chat, 'Mixed destination uses its own website');
     assert.equal(await websiteYouTube.locator('body').getAttribute('data-sent'), 'Mixed destination uses its own website');
@@ -381,7 +422,7 @@ async function typeAndSend(frame, text) {
     }, mixed);
     await chat.getByText('Live message', {exact:false}).first().waitFor();
     assert.equal(await chat.getByText('Linked message', {exact:false}).count(), 0);
-    console.log('PASS: resizable stream titles, emote and badge previews, paged emotes, automatic mixed chat, offline headers, YouTube sign-in and restrictions, standalone sends, replay, and engagement');
+    console.log('PASS: chat availability, resizable stream titles and chat modes, channel and badge previews, paged emotes, mixed chat, and live and replay behavior');
   } finally {
     await context?.close();
     if (server.listening) await new Promise(resolve => server.close(resolve));

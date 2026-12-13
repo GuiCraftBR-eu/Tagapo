@@ -40,6 +40,13 @@
   const text = (element, limit = 500) => (element?.textContent || '').trim().slice(0, limit);
   const visible = element => element?.offsetWidth > 0 && element.offsetHeight > 0 &&
     !element.closest('[hidden], [inert], [aria-hidden="true"]') && getComputedStyle(element).visibility === 'visible';
+  const chatLogVisible = element => visible(element) && (!element.matches('.video-chat') || element.querySelector(rowSelector));
+  const findLog = (scope = document) => {
+    if (platform === 'youtube') return scope.querySelector(logSelector);
+    if (scope.matches?.(logSelector) && chatLogVisible(scope)) return scope;
+    return [...scope.querySelectorAll(logSelector)].find(chatLogVisible);
+  };
+  if (!youtubeFrame) globalThis.ytChatterinoHasNativeChat = panel => !!findLog(panel);
   const unique = selector => {
     const matches = [...document.querySelectorAll(selector)].filter(visible);
     return matches.length === 1 ? matches[0] : null;
@@ -175,8 +182,7 @@
   }
 
   function collect(info) {
-    const next = platform === 'youtube' ? document.querySelector(logSelector) :
-      [...document.querySelectorAll(logSelector)].find(visible);
+    const next = findLog();
     if (source !== info.url || root !== next || (info.replay && seek !== info.seek)) {
       const changedChannel = source !== info.url;
       source = info.url;
@@ -446,7 +452,8 @@
     return true;
   });
   if (youtubeFrame && window.parent !== window) {
-    const hello = () => extension.runtime.sendMessage({type:'site-chat-frame', url:location.href, referrer:document.referrer})
+    const hello = () => extension.runtime.sendMessage({type:'site-chat-frame', url:location.href,
+      referrer:document.referrer, ready:!!findLog()})
       .catch(() => {});
     hello();
     setInterval(hello, 2000);

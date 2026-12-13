@@ -171,6 +171,7 @@ void loadUnlockedEmotes(Accounts *accounts, QPointer<QObject> context, QSharedPo
                         QString broadcaster, std::function<void()> updated, quint64 generation,
                         QString cursor = {}, int page = 0);
 QImage roleBadge(const QString &role, int size);
+QString badgeDisplayName(const Badge &badge, const Source *source, const Config &cfg);
 
 class Pane : public QWidget {
     Q_OBJECT
@@ -182,6 +183,7 @@ class Pane : public QWidget {
     QString uid;
     bool detached;
     QWidget *header, *replyBar, *searchBar, *decorations, *headerResize, *composer;
+    QWidget *chatModesResize = nullptr;
     QLabel *headerText, *headerIcon, *replyLabel, *countLabel, *searchCount;
     QLabel *chatModesLabel;
     QWidget *mixedHeader;
@@ -199,6 +201,8 @@ class Pane : public QWidget {
     int headerLines = 0, headerDragStartY = 0, headerDragStartLines = 0;
     bool headerDragging = false, headerDragMoved = false;
     QPointer<QWidget> headerDragWidget;
+    int chatModeLines = -1, chatModesDragY = 0, chatModesDragLines = 0, chatModesPreviousLimit = -1;
+    bool chatModesDragging = false;
     quint64 sendEpoch = 0;
     QJsonObject filter;
     std::function<bool(const Message &)> extraFilter;
@@ -222,6 +226,7 @@ class Pane : public QWidget {
     void refreshModeration();
     void runModeration(Message message, int action);
     void applyHeaderLineLimit();
+    void applyChatModeLineLimit();
     void reload();
     void incoming(Source *source, Message message);
     void send();
@@ -241,7 +246,7 @@ class Pane : public QWidget {
     void filtersRequested(Pane *pane);
     void phoneRequested(Pane *pane);
     void sourcesChanged();
-    void headerLinesChanged();
+    void headerLayoutChanged();
     void userRequested(Pane *pane, Source *source, yc::Message message);
     void threadRequested(Source *source, yc::Message message);
     void messageMenu(Pane *pane, yc::Message message, QPoint point);

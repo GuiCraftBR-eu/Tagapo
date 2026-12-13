@@ -471,7 +471,7 @@ void MainWindow::attachPane(Pane *p) {
         markVodSources();
         if (!restoring) { sessionTimer.start(); refreshTabs(); QTimer::singleShot(0, this, &MainWindow::pruneSources); }
     });
-    connect(p, &Pane::headerLinesChanged, this, [this] { sessionTimer.start(); });
+    connect(p, &Pane::headerLayoutChanged, this, [this] { sessionTimer.start(); });
     connect(p, &Pane::focused, this, [this](Pane *pane) {
         if (current() && !pane->window()->property("yt-chat-popup").toBool()) {
             current()->focusedPane = pane;
@@ -2716,15 +2716,61 @@ void MainWindow::showUser(Pane *pane, Source *source, Message message) {
     layout->addLayout(header);
     auto *bio = label(cfg, "");
     layout->addWidget(bio);
-    QStringList badges;
-    for (const auto &b : message.badges) {
-        badges << b.label;
-    }
-    auto months = QRegularExpression("(?:^|,)subscriber/(\\d+)").match(message.badgeInfo);
-    if (months.hasMatch()) {
-        badges << cfg.T("Subscribed for {months} months", {{"months", months.captured(1)}});
-    }
-    layout->addWidget(label(cfg, badges.join(" · "), true));
+    auto *badgeRow = label(cfg, "", true);
+    badgeRow->setObjectName("user-card-badges");
+    badgeRow->setTextFormat(Qt::RichText);
+    layout->addWidget(badgeRow);
+    const auto months = QRegularExpression("(?:^|,)subscriber/(\\d+)").match(message.badgeInfo).captured(1);
+    const auto renderBadges = [this, badgeRow, source = QPointer<Source>(source), badges = message.badges, months] {
+        if (!source) return;
+        const int size = cfg.appearance().value("badge_size").toInt(18);
+        QStringList entries, urls, names;
+        for (const auto &original : badges) {
+            const auto badge = source->resolvedBadge(original);
+            const auto title = badgeDisplayName(badge, source, cfg);
+            const auto role = badge.role;
+            const bool youtubeVerified = source->platform == "youtube" && role == "verified";
+            const bool kick = source->platform == "kick";
+            QImage image;
+            if (!badge.urls.isEmpty() && !youtubeVerified) {
+                urls << badge.urls.first();
+                image = images.get(badge.urls, false);
+            }
+            if (image.isNull()) {
+                if (kick && (role == "staff" || role == "verified")) image = roleBadge("kick-" + role, size);
+                else if (role == "moderator" || role == "subscriber" || role == "owner" || role == "vip" ||
+                         role == "verified" || (kick && role == "og")) image = roleBadge(role, size);
+            }
+            QString entry;
+            if (!image.isNull()) {
+                QByteArray png;
+                QBuffer buffer(&png);
+                buffer.open(QIODevice::WriteOnly);
+                if (image.scaled(size * 2, size * 2, Qt::KeepAspectRatio, Qt::SmoothTransformation).save(&buffer, "PNG"))
+                    entry = QString("<img src='data:image/png;base64,%1' width='%2' height='%2'>&nbsp;")
+                                .arg(QString::fromLatin1(png.toBase64())).arg(size);
+            }
+            entries << entry + title.toHtmlEscaped();
+            names << title;
+        }
+        if (!months.isEmpty()) {
+            const auto tenure = cfg.T("Subscribed for {months} months", {{"months", months}});
+            entries << tenure.toHtmlEscaped();
+            names << tenure;
+        }
+        badgeRow->setProperty("imageUrls", urls);
+        const auto html = entries.join(" &nbsp; ");
+        if (badgeRow->text() != html) badgeRow->setText(html);
+        badgeRow->setAccessibleName(names.join(" · "));
+        badgeRow->setVisible(!html.isEmpty());
+    };
+    connect(&images, &Images::ready, d, [badgeRow, renderBadges](const QString &url) {
+        if (badgeRow->property("imageUrls").toStringList().contains(url)) renderBadges();
+    }, Qt::QueuedConnection);
+    connect(source, &Source::changed, d, renderBadges);
+    connect(&cfg, &Config::appearanceChanged, d, renderBadges);
+    connect(&cfg, &Config::languageChanged, d, renderBadges);
+    renderBadges();
     auto *actions = new QHBoxLayout;
     actions->addWidget(button(cfg, "Open profile", d, [source = QPointer<Source>(source), message] {
         if (!source) {

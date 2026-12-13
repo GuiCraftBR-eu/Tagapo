@@ -64,6 +64,7 @@ class NativeTests : public QObject {
     void independentAlertAndMentionColors();
     void headerDragUsesVisibleHeight();
     void compactChatStatusPresentation();
+    void desktopProfileBadgeImages();
     void deletionReasonsFromPlatforms();
     void deletionReasonsOnPhone();
     void settingsLayoutNavigationAndApply();

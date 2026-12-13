@@ -412,6 +412,17 @@ static QImage channelHeaderIcon(Source *source, Images *images, int size) {
     return image;
 }
 
+QString badgeDisplayName(const Badge &badge, const Source *source, const Config &cfg) {
+    if (!badge.label.isEmpty() && !(badge.label.startsWith('[') && badge.label.endsWith(']'))) return badge.label;
+    if (badge.role == "owner") return cfg.T(source && source->platform == "twitch" ? "Broadcaster" : "Owner");
+    if (badge.role == "moderator") return cfg.T("Moderator");
+    if (badge.role == "subscriber") return cfg.T("Subscriber");
+    if (badge.role == "vip") return "VIP";
+    if (badge.role == "verified") return cfg.T("Verified");
+    QString name = badge.id.isEmpty() ? badge.role : badge.id;
+    return name.replace('-', ' ').replace('_', ' ');
+}
+
 QImage roleBadge(const QString &role, int size) {
     QImage image(size * 2, size * 2, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
@@ -671,27 +682,14 @@ QSharedPointer<QTextDocument> ChatView::document(int row) {
         cursor.insertImage(channelFormat);
         cursor.insertText(" ", normalFormat);
     }
-    for (auto badge : m.badges) {
-        if (badge.urls.isEmpty() && source) {
-            auto full = source->badges.value(badge.id + '/' + badge.version);
-            if (!full.urls.isEmpty()) {
-                badge = full;
-            }
-        }
+    for (const auto &original : m.badges) {
+        const auto badge = source ? source->resolvedBadge(original) : original;
         const bool kickSpecial = source && source->platform == "kick" &&
                                  (badge.role == "staff" || badge.role == "verified");
         if (source && source->isVod && badge.urls.isEmpty() && badge.role != "owner" &&
             badge.role != "moderator" && badge.role != "subscriber" && badge.role != "vip" &&
             !(source->platform == "kick" && badge.role == "og") && !kickSpecial) continue;
-        QString label = badge.label;
-        if (label.isEmpty() || (label.startsWith('[') && label.endsWith(']'))) {
-            if (badge.role == "owner") label = hub->cfg->T(source && source->platform == "twitch" ? "Broadcaster" : "Owner");
-            else if (badge.role == "moderator") label = hub->cfg->T("Moderator");
-            else if (badge.role == "subscriber") label = hub->cfg->T("Subscriber");
-            else if (badge.role == "vip") label = "VIP";
-            else if (badge.role == "verified") label = hub->cfg->T("Verified");
-            else { label = badge.id; label.replace('-', ' '); label.replace('_', ' '); }
-        }
+        const auto label = badgeDisplayName(badge, source, *hub->cfg);
         const bool youtubeVerified = source && source->platform == "youtube" && badge.role == "verified";
         bool kickFallback = kickSpecial && badge.urls.isEmpty();
         if (kickSpecial && !badge.urls.isEmpty()) {
@@ -2045,11 +2043,21 @@ Pane::Pane(Hub *h, QList<Source *> list, QWidget *p, bool isDetached)
     chatModesLabel->setObjectName("chat-modes");
     chatModesLabel->setTextFormat(Qt::PlainText);
     chatModesLabel->setWordWrap(true);
+    chatModesLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     chatModesLabel->setStyleSheet("background:transparent;color:#b7b7b7;font-size:11px;");
     statusLayout->addWidget(chatModesLabel, 1);
     statusLayout->addWidget(filterButton);
     statusLayout->addWidget(phoneButton);
     layout->addWidget(statusStrip);
+    chatModesResize = new QWidget(this);
+    chatModesResize->setObjectName("chat-modes-resize");
+    chatModesResize->setFixedHeight(5);
+    chatModesResize->setCursor(Qt::SizeVerCursor);
+    chatModesResize->setFocusPolicy(Qt::TabFocus);
+    chatModesResize->setStyleSheet("QWidget#chat-modes-resize{background:#111;border-bottom:1px solid #282828;}"
+                                  "QWidget#chat-modes-resize:hover,QWidget#chat-modes-resize:focus{border-bottom:1px solid #4a9cdb;}");
+    chatModesResize->installEventFilter(this);
+    layout->addWidget(chatModesResize);
     decorations = new QWidget(this);
     decorations->setObjectName("chat-decorations");
     auto *decorationLayout = new QVBoxLayout(decorations);
@@ -2449,8 +2457,14 @@ void Pane::refreshChatModes() {
         const auto label = source->chatModeSummary();
         labels << (sources.size() > 1 ? source->name() + ": " + label : label);
     }
-    chatModesLabel->setText(labels.join("\n"));
-    chatModesLabel->setVisible(!detached && !labels.isEmpty());
+    const auto text = labels.join("\n");
+    chatModesLabel->setText(text);
+    const auto hint = hub->cfg->T("Drag to resize chat modes. Double-click for the full text.");
+    const auto full = text.toHtmlEscaped().replace("\n", "<br>");
+    chatModesResize->setAccessibleName(hub->cfg->T("Chat mode height"));
+    chatModesResize->setToolTip("<qt>" + hint.toHtmlEscaped() + "<br>" + full + "</qt>");
+    chatModesLabel->setToolTip("<qt>" + full + "</qt>");
+    applyChatModeLineLimit();
 }
 
 static QString hypeHeading(const Config &cfg, const QJsonObject &hype) {
@@ -3006,6 +3020,59 @@ void Pane::showSearch() {
 }
 
 bool Pane::eventFilter(QObject *object, QEvent *event) {
+    if (object == chatModesResize) {
+        const int lineHeight = qMax(1, QFontMetrics(chatModesLabel->font()).lineSpacing());
+        const auto visibleLines = [this, lineHeight] {
+            return chatModeLines == 0 ? 0 : qMax(1, qRound(double(chatModesLabel->height()) / lineHeight));
+        };
+        const auto apply = [this](int lines) {
+            if (chatModeLines == lines) return;
+            chatModeLines = lines;
+            applyChatModeLineLimit();
+        };
+        if (event->type() == QEvent::MouseButtonPress) {
+            const auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                chatModesDragY = mouse->globalPosition().toPoint().y();
+                chatModesDragLines = visibleLines();
+                chatModesPreviousLimit = chatModeLines;
+                chatModesDragging = true;
+                chatModesResize->setFocus(Qt::MouseFocusReason);
+                if (QGuiApplication::platformName() != "offscreen") chatModesResize->grabMouse();
+                return true;
+            }
+        } else if (chatModesDragging && event->type() == QEvent::MouseMove) {
+            const auto *mouse = static_cast<QMouseEvent *>(event);
+            const int delta = mouse->globalPosition().toPoint().y() - chatModesDragY;
+            if (mouse->buttons().testFlag(Qt::LeftButton) && qAbs(delta) >= 3) {
+                apply(qBound(0, chatModesDragLines + qRound(double(delta) / lineHeight), 100));
+                return true;
+            }
+        } else if (chatModesDragging && event->type() == QEvent::MouseButtonRelease) {
+            chatModesDragging = false;
+            if (QWidget::mouseGrabber() == chatModesResize) chatModesResize->releaseMouse();
+            if (chatModeLines != chatModesPreviousLimit) emit headerLayoutChanged();
+            return true;
+        } else if (event->type() == QEvent::MouseButtonDblClick) {
+            const auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                apply(-1);
+                emit headerLayoutChanged();
+                return true;
+            }
+        } else if (event->type() == QEvent::KeyPress) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            switch (key->key()) {
+            case Qt::Key_Up: apply(qMax(0, visibleLines() - 1)); break;
+            case Qt::Key_Down: apply(qMin(100, visibleLines() + 1)); break;
+            case Qt::Key_Home: apply(-1); break;
+            case Qt::Key_End: apply(0); break;
+            default: return QWidget::eventFilter(object, event);
+            }
+            emit headerLayoutChanged();
+            return true;
+        }
+    }
     const bool titleDragTarget = object == headerResize || object == header || object == headerText ||
                                  mixedTitles.contains(qobject_cast<QLabel *>(object));
     if (titleDragTarget && event->type() == QEvent::MouseButtonPress) {
@@ -3050,7 +3117,7 @@ bool Pane::eventFilter(QObject *object, QEvent *event) {
         headerDragging = false;
         if (headerDragWidget && QWidget::mouseGrabber() == headerDragWidget) headerDragWidget->releaseMouse();
         headerDragWidget.clear();
-        if (headerDragMoved) emit headerLinesChanged();
+        if (headerDragMoved) emit headerLayoutChanged();
         return true;
     }
     if (auto *icon = qobject_cast<QLabel *>(object);
@@ -3110,6 +3177,14 @@ void Pane::applyHeaderLineLimit() {
     updateGeometry();
 }
 
+void Pane::applyChatModeLineLimit() {
+    const bool available = !detached && !chatModesLabel->text().isEmpty();
+    const int lineHeight = qMax(1, QFontMetrics(chatModesLabel->font()).lineSpacing());
+    chatModesLabel->setMaximumHeight(chatModeLines < 0 ? QWIDGETSIZE_MAX : chatModeLines * lineHeight);
+    chatModesLabel->setVisible(available && chatModeLines != 0);
+    chatModesResize->setVisible(available);
+}
+
 void Pane::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);
     if (!detached) {
@@ -3131,7 +3206,7 @@ QJsonObject Pane::serialize() const {
             keys.append(s->key);
         }
     }
-    return {{"sources", keys}, {"pane_id", uid}, {"header_lines", headerLines}};
+    return {{"sources", keys}, {"pane_id", uid}, {"header_lines", headerLines}, {"chat_mode_lines", chatModeLines}};
 }
 
 void loadUnlockedEmotes(Accounts *accounts, QPointer<QObject> context, QSharedPointer<UnlockedEmotes> catalog,
@@ -3623,6 +3698,8 @@ QWidget *Workspace::restoreNode(const QJsonObject &node, int depth) {
         auto *p = new Pane(hub, list, this);
         p->headerLines = qBound(0, node["header_lines"].toInt(), 100);
         p->applyHeaderLineLimit();
+        p->chatModeLines = qBound(-1, node["chat_mode_lines"].toInt(-1), 100);
+        p->applyChatModeLineLimit();
         p->uid = str(node["pane_id"]);
         if (p->uid.isEmpty()) {
             p->uid = QUuid::createUuid().toString(QUuid::WithoutBraces);

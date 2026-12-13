@@ -96,6 +96,7 @@ class Source : public QObject {
     bool globalBadgesPending = false, channelBadgesPending = false;
     QString badgeChannelRoom;
     QString name() const;
+    Badge resolvedBadge(Badge badge) const;
     QString room() const;
     void start();
     void reconnect();

@@ -214,12 +214,9 @@ Message PhoneServer::resolveMention(const Message &message, Source *source, int 
 QJsonObject PhoneServer::renderMessage(const Message &m) const {
     auto *source = allowedSource(m.source);
     QJsonArray badges, spans, links;
-    for (auto badge : m.badges) {
-        if (badge.urls.isEmpty() && source) {
-            auto full = source->badges.value(badge.id + '/' + badge.version);
-            if (!full.urls.isEmpty()) badge = full;
-        }
-        badges.append(QJsonObject{{"name", badge.label.isEmpty() ? badge.role : badge.label}, {"role", badge.role},
+    for (const auto &original : m.badges) {
+        const auto badge = source ? source->resolvedBadge(original) : original;
+        badges.append(QJsonObject{{"name", badgeDisplayName(badge, source, *hub->cfg)}, {"role", badge.role},
                                   {"url", safeImage(badge.urls)}});
     }
     QVector<Span> images = m.emotes;

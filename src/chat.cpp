@@ -168,6 +168,15 @@ QString Source::name() const {
     return result.isEmpty() ? id : result;
 }
 
+Badge Source::resolvedBadge(Badge badge) const {
+    const auto known = badges.constFind(badge.id + '/' + badge.version);
+    if (known == badges.cend()) return badge;
+    if (badge.urls.isEmpty() && !known->urls.isEmpty()) return known.value();
+    if (!known->label.isEmpty() && (badge.label.isEmpty() || (badge.label.startsWith('[') && badge.label.endsWith(']'))))
+        badge.label = known->label;
+    return badge;
+}
+
 QString Source::room() const {
     return str(header["channel_id"]);
 }

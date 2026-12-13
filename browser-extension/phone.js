@@ -99,6 +99,8 @@ const pt = {
   'Subscribed since':'Inscrito desde', 'Offline':'Offline', 'Sign in to YouTube':'Entrar no YouTube',
   'Open YouTube chat':'Abrir chat do YouTube', 'YouTube chat input is unavailable.':'O campo de mensagem do YouTube está indisponível.',
   'Stream title height':'Altura do título da transmissão', 'Badge':'Badge', 'Emote':'Emote',
+  'Chat mode height':'Altura dos modos do chat',
+  'Drag to resize chat modes. Double-click for the full text.':'Arraste para redimensionar os modos do chat. Clique duas vezes para ver o texto inteiro.',
   'Filter emotes in this tab…':'Filtrar emotes nesta aba…', 'Emotes in ':'Emotes em ',
   'Subs':'Inscritos', 'Global':'Globais', 'Emojis':'Emojis', 'Previous':'Anterior', 'Next':'Próxima',
   'Refresh subscriber emotes':'Recarregar emotes de inscritos', 'Loading subscriber emotes…':'Carregando emotes de inscritos…',
@@ -119,6 +121,7 @@ function translate() {
   $('emote-search').placeholder = t(browserMode ? 'Filter emotes in this tab…' : 'Search emotes');
   $('emote-search').setAttribute('aria-label', $('emote-search').placeholder);
   $('header-resize')?.setAttribute('aria-label', t('Stream title height'));
+  $('chat-mode-resize')?.setAttribute('aria-label', t('Chat mode height'));
   $('channel').setAttribute('aria-label', t('Channel')); $('message').setAttribute('aria-label', t('Message'));
   $('show-emotes').setAttribute('aria-label', t('Choose emote'));
   $('chat-menu-button').setAttribute('aria-label', t('Chat actions'));
@@ -241,7 +244,14 @@ function channelIcon(source) {
       const fallback = channelIcon({...source, avatar:''}); icon.replaceWith(fallback);
     }, {once:true});
   }
-  icon.title = source.name; icon.setAttribute('aria-label', source.name); icon.dataset.channelIcon = source.key;
+  icon.setAttribute('aria-label', source.name);
+  icon.dataset.channelIcon = source.key;
+  icon.title = browserMode ? '' : source.name;
+  if (browserMode) {
+    icon.dataset.previewChannel = source.platform;
+    icon.tabIndex = 0;
+    if (!source.avatar) icon.setAttribute('role', 'img');
+  }
   return icon;
 }
 function messageRow(m, inThread = false, stripe = false) {
@@ -426,11 +436,10 @@ async function poll() {
       if (messages.length) heldMessages = heldMessages.concat(messages).slice(-250);
     } else renderMessages(messages, data.reset, nearLatest());
     cursor = data.after || 0; revision = data.revision || 0;
-    const status = $('status'), modes = sources.map(s => s.modes && (mixedChat ? s.name + ': ' + t(s.modes) : t(s.modes))).filter(Boolean);
+    const modes = sources.map(s => s.modes && (mixedChat ? s.name + ': ' + t(s.modes) : t(s.modes))).filter(Boolean);
     const label = browserMode ? modes.join('\n') || (!data.ready && !data.live ? t('Waiting for the website chat…') : '') :
       sources.map(s => s.name + ': ' + (s.modes || '')).join(' · ') || t('No open channels');
-    if (status.textContent !== label) status.textContent = label;
-    status.hidden = browserMode && !label;
+    showChatStatus(label, browserMode && modes.length > 0);
     if (detail && (data.reset || (data.messages || []).some(m => m.source === detail.source))) {
       if (!detailTimer) detailTimer = setTimeout(() => { detailTimer = null; refreshDetail(); }, 150);
     }
@@ -443,8 +452,7 @@ async function poll() {
   } catch (error) {
     if (error.status === 401) { pairView(error.message); polling = false; return; }
     failed = true;
-    $('status').hidden = false;
-    $('status').textContent = t('Disconnected. Retrying…');
+    showChatStatus(t('Disconnected. Retrying…'));
   }
   polling = false; timer = setTimeout(poll, failed ? 2000 : browserMode ? (document.hidden ? 2000 : 750) : cursor ? 0 : 500);
 }
@@ -617,28 +625,36 @@ function showPreview(img) {
 }
 function setupAssetHover() {
   const tip = node('div', undefined, 'asset-tooltip');
-  const image = node('img'), title = node('div'), detail = node('div');
+  const image = node('img'), initial = node('span', '', 'asset-tooltip-initial');
+  const title = node('div'), detail = node('div');
   tip.setAttribute('role', 'tooltip');
   tip.hidden = true;
-  tip.append(image, title, detail);
+  tip.append(image, initial, title, detail);
   let active;
   const hide = dismissAssetTooltip = () => { active = null; tip.hidden = true; };
   function show(event) {
-    const target = event.target.closest?.('img[data-preview]');
+    const target = event.target.closest?.('img[data-preview], [data-preview-channel]');
     if (!target) { hide(); return; }
     if (target === active) return;
     active = target;
-    const url = new URL(target.currentSrc || target.src, location.href);
+    const channel = target.hasAttribute('data-preview-channel');
+    const src = target.currentSrc || target.getAttribute('src') || '';
+    const url = new URL(src, location.href);
     const host = url.hostname;
     const platform = target.closest('.row')?.classList;
-    const provider = /(^|\.)7tv\.(app|io)$/.test(host) ? '7TV' : host.endsWith('.betterttv.net') ? 'BTTV' :
+    const provider = channel ? platformName(target.dataset.previewChannel) :
+      /(^|\.)7tv\.(app|io)$/.test(host) ? '7TV' : host.endsWith('.betterttv.net') ? 'BTTV' :
       host.endsWith('.frankerfacez.com') ? 'FFZ' : host.endsWith('.jtvnw.net') || platform?.contains('twitch') ? 'Twitch' :
       /(^|\.)(ggpht\.com|youtube\.com|googleusercontent\.com)$/.test(host) || platform?.contains('youtube') ? 'YouTube' :
       host.endsWith('.kick.com') || platform?.contains('kick') ? 'Kick' : '';
-    title.textContent = target.alt;
-    detail.textContent = [provider, t(target.dataset.preview === 'badge' ? 'Badge' : 'Emote')].filter(Boolean).join(' · ');
-    image.src = target.currentSrc || target.src;
+    tip.classList.toggle('channel-tooltip', channel);
+    title.textContent = channel ? target.getAttribute('aria-label') : target.alt;
+    detail.textContent = [provider, t(channel ? 'Channel' : target.dataset.preview === 'badge' ? 'Badge' : 'Emote')].filter(Boolean).join(' · ');
+    image.hidden = !src;
+    if (src) image.src = src;
     image.alt = '';
+    initial.hidden = !!src;
+    initial.textContent = src ? '' : target.textContent;
     (target.closest('dialog') || document.body).append(tip);
     tip.hidden = false;
     const rect = target.getBoundingClientRect(), height = tip.offsetHeight;
@@ -1058,7 +1074,7 @@ let appearance = Object.fromEntries(appearanceFields.map(([key,, defaultValue]) 
 let desktopAppearance = {}, localAppearance = {}, appearanceSignature = '';
 const titleRows = new Map();
 let highlightedProfiles = new Set();
-let headerLines = 1, offlineHeaders = [];
+let headerLines = 1, chatModeLines = -1, offlineHeaders = [];
 
 function setHeaderLines(value, persist = false) {
   const lines = Math.min(100, Math.max(1, Math.round(Number(value)) || 1));
@@ -1072,35 +1088,77 @@ function setHeaderLines(value, persist = false) {
   if (persist) extension.storage.local.set({browserHeaderLines:lines}).catch(() => {});
 }
 
-function setupHeaderResize() {
-  const handle = $('header-resize'), titles = $('stream-titles');
+function showChatStatus(text, modes = false) {
+  const status = $('status');
+  if (status.textContent !== text) status.textContent = text;
+  status.hidden = browserMode && (!text || (modes && chatModeLines === 0));
+  if (!browserMode) return;
+  status.classList.toggle('chat-mode-summary', modes);
+  const handle = $('chat-mode-resize');
+  handle.hidden = !modes;
+  const hint = t('Drag to resize chat modes. Double-click for the full text.');
+  if (modes) handle.title = hint + '\n' + text;
+  if (modes && chatModeLines < 0) {
+    const shown = Math.round((status.clientHeight - 6) / 15);
+    handle.setAttribute('aria-valuenow', String(Math.max(0, shown)));
+  }
+}
+
+function setChatModeLines(value, persist = false) {
+  const lines = Number.isFinite(value) ? Math.min(100, Math.max(-1, Math.round(value))) : -1;
+  if (chatModeLines !== lines) {
+    const follow = !hoverPaused && nearLatest();
+    chatModeLines = lines;
+    const status = $('status'), handle = $('chat-mode-resize');
+    if (lines < 0) status.style.removeProperty('--chat-mode-height');
+    else {
+      status.style.setProperty('--chat-mode-height', (lines * 15 + 6) + 'px');
+      handle.setAttribute('aria-valuenow', String(lines));
+    }
+    showChatStatus(status.textContent, status.classList.contains('chat-mode-summary'));
+    if (follow) $('messages').scrollTop = $('messages').scrollHeight;
+  }
+  if (persist) extension.storage.local.set({browserChatModeLines:lines}).catch(() => {});
+}
+
+function setupLineResize(handle, targets, labels, minimum, reset, current, change) {
   let drag;
-  for (const target of [handle, titles]) {
+  const measure = () => {
+    const rows = labels();
+    const lineHeight = parseFloat(getComputedStyle(rows[0] || handle).lineHeight) || 16;
+    const visible = Math.max(minimum, ...rows.map(row => {
+      if (row.hidden) return 0;
+      const style = getComputedStyle(row);
+      const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      return Math.round((row.getBoundingClientRect().height - padding) / lineHeight);
+    }));
+    return {visible, lineHeight};
+  };
+  for (const target of targets) {
     target.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || !titles.childElementCount) return;
-      const label = titles.querySelector('.stream-title > span:last-child');
-      const lineHeight = parseFloat(getComputedStyle(label).lineHeight) || 16;
-      const visible = Math.max(...[...titles.querySelectorAll('.stream-title > span:last-child')]
-        .map(row => Math.round(row.getBoundingClientRect().height / lineHeight)));
-      drag = {y:event.clientY, lines:Math.max(1, visible), lineHeight, id:event.pointerId, moved:false};
+      if (event.button !== 0 || !labels().length) return;
+      const {visible, lineHeight} = measure();
+      drag = {y:event.clientY, lines:visible, lineHeight, id:event.pointerId, moved:false};
       event.preventDefault(); target.setPointerCapture(event.pointerId);
     });
     target.addEventListener('pointermove', event => {
       if (drag?.id !== event.pointerId || Math.abs(event.clientY - drag.y) < 3) return;
       drag.moved = true;
-      setHeaderLines(drag.lines + Math.round((event.clientY - drag.y) / drag.lineHeight));
+      change(Math.max(minimum, drag.lines + Math.round((event.clientY - drag.y) / drag.lineHeight)));
     });
     for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture']) target.addEventListener(eventName, event => {
       if (drag?.id !== event.pointerId) return;
-      if (drag.moved) setHeaderLines(headerLines, true);
+      if (drag.moved) change(current(), true);
       drag = null;
     });
   }
-  handle.addEventListener('dblclick', () => setHeaderLines(1, true));
+  handle.addEventListener('dblclick', () => change(reset, true));
   handle.addEventListener('keydown', event => {
-    if (!['ArrowUp','ArrowDown','Home'].includes(event.key)) return;
+    if (!['ArrowUp','ArrowDown','Home','End'].includes(event.key) || (event.key === 'End' && minimum !== 0)) return;
     event.preventDefault();
-    setHeaderLines(event.key === 'Home' ? 1 : headerLines + (event.key === 'ArrowUp' ? -1 : 1), true);
+    const lines = current() < minimum ? measure().visible : current();
+    change(event.key === 'Home' ? reset : event.key === 'End' ? 0 :
+      Math.max(minimum, lines + (event.key === 'ArrowUp' ? -1 : 1)), true);
   });
 }
 
@@ -1415,7 +1473,10 @@ if (browserMode) {
   $('disconnect').hidden = true;
   $('stream-titles').hidden = false;
   $('chat-actions').hidden = false;
-  setupHeaderResize();
+  const headerHandle = $('header-resize'), titles = $('stream-titles'), modeHandle = $('chat-mode-resize');
+  setupLineResize(headerHandle, [headerHandle, titles], () => [...titles.querySelectorAll('.stream-title > span:last-child')],
+    1, 1, () => headerLines, setHeaderLines);
+  setupLineResize(modeHandle, [modeHandle], () => [$('status')], 0, -1, () => chatModeLines, setChatModeLines);
   setupAssetHover();
   $('chat-menu').prepend($('edit-channel'));
   $('chat-menu-button').addEventListener('click', () => {
@@ -1518,6 +1579,7 @@ if (browserMode) {
       applyBrowserAppearance(); updateStreamTitles();
     }
     if (changes.browserHeaderLines) setHeaderLines(changes.browserHeaderLines.newValue);
+    if (changes.browserChatModeLines) setChatModeLines(changes.browserChatModeLines.newValue);
     if (changes.browserHighlightedProfiles) updateProfileHighlights(changes.browserHighlightedProfiles.newValue);
   });
   setupCompletion();
@@ -1550,10 +1612,11 @@ if (browserMode) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('chat').hidden) { clearTimeout(timer); poll(); } });
 const params = new URLSearchParams(location.hash.slice(1)); const code = params.get('pair');
 if (!browserMode) history.replaceState(null, '', location.pathname);
-const storedAppearance = browserMode ? extension.storage.local.get(['browserAppearance','browserHeaderLines','browserHighlightedProfiles'])
+const storedAppearance = browserMode ? extension.storage.local.get(['browserAppearance','browserHeaderLines','browserChatModeLines','browserHighlightedProfiles'])
   .then(data => {
     localAppearance = data.browserAppearance || {};
     setHeaderLines(data.browserHeaderLines);
+    setChatModeLines(data.browserChatModeLines);
     updateProfileHighlights(data.browserHighlightedProfiles);
     applyBrowserAppearance();
   }).catch(() => {}) : Promise.resolve();

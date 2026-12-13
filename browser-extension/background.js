@@ -650,8 +650,9 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
     const replay = frame.pathname.endsWith("_replay");
     if (chatState(tab, replay)?.url === url) {
       const previous = siteFrames.get(tab);
-      siteFrames.set(tab, {frameId:sender.frameId, url, replay});
-      if (replay && (previous?.url !== url || !previous?.replay))
+      const ready = message.ready === true;
+      siteFrames.set(tab, {frameId:sender.frameId, url, replay, ready, seenAt:Date.now()});
+      if (ready && replay && (previous?.url !== url || !previous?.replay || !previous?.ready))
         api.tabs.sendMessage(tab, {type:"site-replay-available", url}, {frameId:0}).catch(() => {});
     }
     return;
@@ -687,7 +688,13 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
       const url = chatUrl(message.url, replay);
       const sameOrigin = url && new URL(sender.url).origin === new URL(message.url).origin;
       if (!sameOrigin || (sender.tab.url && chatUrl(sender.tab.url, replay) !== url)) { respond({}); return; }
-      if (url.startsWith("https://www.youtube.com/")) await signInReturnsLoaded;
+      const youtube = url.startsWith("https://www.youtube.com/");
+      const frame = siteFrames.get(tab);
+      if (chatState(tab, replay)?.url !== url || (youtube && (!frame?.ready || frame.url !== url ||
+          frame.replay !== replay || Date.now() - frame.seenAt > 6000))) {
+        closeBrowserChat(tab); respond({}); return;
+      }
+      if (youtube) await signInReturnsLoaded;
       const returnTo = signInReturns.get(tab);
       if (returnTo && (returnTo.expires <= Date.now() || (!replay && returnTo.navigated && returnTo.url === url))) {
         saveSignInReturn(tab);
@@ -696,9 +703,6 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
       }
       if (message.type === "browser-chat-enable")
         browserChatChoices.set(tab, {...browserChatChoices.get(tab), url, show:true});
-      if (chatState(tab, replay)?.url !== url) {
-        closeBrowserChat(tab); respond({}); return;
-      }
       const mixed = !replay && browserChatChoices.get(tab)?.mixed !== false && desktop.ready &&
         desktop.browserChat && !pairingFailed && !!browserChatSettings.browserChatCode;
       let chat = browserChats.get(tab);
@@ -707,7 +711,7 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
           (chat.port && !chat.opened && now - chat.started > 10000))) {
         closeBrowserChat(tab); chat = null;
       }
-      if (!chat && !showBrowserChat(tab, url)) { respond({}); return; }
+      if (!chat && !showBrowserChat(tab, url)) { respond({available:true}); return; }
       if (!chat) {
         chat = {session:crypto.randomUUID(), url, replay, mixed, ready:false, rendered:false, started:now, pending:new Map()};
         browserChats.set(tab, chat);
@@ -720,7 +724,8 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
         started:short(supplied.started, 35), duration:short(supplied.duration, 24),
         live:typeof supplied.live === "boolean" ? supplied.live : undefined,
         signedOut:supplied.signedIn !== true && supplied.signedOut === true, accountAvatar:safeAvatar(supplied.accountAvatar)};
-      respond({session:chat.session, replay:chat.replay, visible:chat.ready && chat.rendered && showBrowserChat(tab, url) && now - chat.updated < 5000});
+      respond({available:true, session:chat.session, replay:chat.replay,
+        visible:chat.ready && chat.rendered && showBrowserChat(tab, url) && now - chat.updated < 5000});
     }).catch(() => respond({}));
     return true;
   }
