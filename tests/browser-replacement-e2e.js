@@ -2,6 +2,7 @@
 const {chromium} = require('playwright');
 const Faye = require('faye-websocket');
 const assert = require('node:assert/strict');
+const {once} = require('node:events');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -32,15 +33,23 @@ const icons = JSON.parse(fs.readFileSync(path.join(extension, 'alert-icons.json'
 const title = 'A long stream title that remains available on hover and must fit on a single compact line in a narrow chat pane';
 const code = 'a'.repeat(64), frames = new Map(), calls = [];
 const server = http.createServer();
+const bridgeClients = new Set();
+const bridgeReady = JSON.stringify({type:'ready', browserChat:true});
+let desktopAvailable = false;
 const linked = {key:'abcdefgh123', creator:'youtube:UC1234567890123456789012', name:'Creator Live', platform:'youtube', url:youtube};
 const offline = {key:'kick:creatoroffline', creator:'kick:creatoroffline', name:'Creator Offline', platform:'kick',
   avatar:ownerAvatar, title:'Next stream tomorrow', stream:{live:false}};
 server.on('upgrade', (req, socket, head) => {
   if (!Faye.isWebSocket(req)) { socket.destroy(); return; }
   const ws = new Faye(req, socket, head);
+  ws.on('close', () => bridgeClients.delete(ws));
   ws.on('message', event => {
     const data = JSON.parse(event.data);
-    if (data.type === 'hello') { ws.send('{"type":"ready","browserChat":true}'); return; }
+    if (data.type === 'hello') {
+      bridgeClients.add(ws);
+      if (desktopAvailable) ws.send(bridgeReady);
+      return;
+    }
     if (data.type !== 'browser-chat') return;
     calls.push(data);
     const {tab, session, request, op} = data;
@@ -160,10 +169,12 @@ async function typeAndSend(frame, text) {
 }
 
 (async () => {
-  const context = await chromium.launchPersistentContext(path.join(temp, 'profile'), {
-    headless:true, channel:'chromium', args:['--disable-extensions-except=' + extension, '--load-extension=' + extension]
-  });
+  let context;
   try {
+    await once(server.listen(38496, '127.0.0.1'), 'listening');
+    context = await chromium.launchPersistentContext(path.join(temp, 'profile'), {
+      headless:true, channel:'chromium', args:['--disable-extensions-except=' + extension, '--load-extension=' + extension]
+    });
     for (const pattern of ['https://www.twitch.tv/**', 'https://kick.com/**', 'https://www.youtube.com/**'])
       await context.route(pattern, route => route.fulfill({contentType:'text/html', body:website(route.request().url())}));
     await context.route(youtubeLogin, route => {
@@ -327,11 +338,13 @@ async function typeAndSend(frame, text) {
     }
 
     assert.equal(calls.length, 0, 'Standalone reading must work before the desktop connects.');
-    await new Promise(resolve => server.listen(38496, '127.0.0.1', resolve));
     await worker.evaluate(code => chrome.storage.local.set({browserChatCode:code}), code);
     await page.bringToFront();
-    for (let attempt = 0; attempt < 60 && !await worker.evaluate(() => desktop.ready); attempt++) await delay(100);
-    assert(await worker.evaluate(() => desktop.ready));
+    // Advertise desktop support once the standalone checks have finished.
+    desktopAvailable = true;
+    for (const ws of bridgeClients) ws.send(bridgeReady);
+    for (let attempt = 0; attempt < 100 && !await worker.evaluate(() => desktop.ready); attempt++) await delay(100);
+    assert(await worker.evaluate(() => desktop.ready && desktop.browserChat), 'The fixture desktop never advertised browser chat.');
     await page.waitForFunction(previous => {
       const panel = document.querySelector('iframe[title="YT-Chatterino chat"]');
       return panel && panel.src !== previous && panel.style.visibility === 'visible';
@@ -370,7 +383,7 @@ async function typeAndSend(frame, text) {
     assert.equal(await chat.getByText('Linked message', {exact:false}).count(), 0);
     console.log('PASS: resizable stream titles, emote and badge previews, paged emotes, automatic mixed chat, offline headers, YouTube sign-in and restrictions, standalone sends, replay, and engagement');
   } finally {
-    await context.close();
+    await context?.close();
     if (server.listening) await new Promise(resolve => server.close(resolve));
   }
 })().catch(error => {console.error(error); process.exitCode = 1;});
