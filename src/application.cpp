@@ -1306,7 +1306,7 @@ void MainWindow::suggestSimilarLive(Source *source, Pane *pane, bool allowTest, 
             if (state->progress && self) state->progress->setText(self->cfg.T("Search complete"));
             if (state->dialog && state->list && !state->list->count()) state->dialog->reject();
             complete();
-        }, finished ? &similarRefreshCache : nullptr);
+        }, finished ? &similarRefreshCache : nullptr, !finished);
 }
 
 void MainWindow::showSettings(QString page) {

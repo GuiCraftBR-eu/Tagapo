@@ -476,6 +476,7 @@ function youtubeHasReplayChat() {
 
 function youtubeMastheadSignIn() {
   if (!location.hostname.endsWith("youtube.com")) return "";
+  if (youtubeAccountButton()) return "";
   const link = document.querySelector('ytd-masthead a[href*="accounts.google.com"], ytd-masthead a[href^="/signin"], ytm-mobile-topbar-renderer a[href^="/signin"]');
   if (!link) return "";
   try {
@@ -488,6 +489,35 @@ function youtubeMastheadSignIn() {
   return "";
 }
 
+function youtubeAccountButton() {
+  return [...document.querySelectorAll('ytd-masthead #avatar-btn, ytm-mobile-topbar-renderer button[aria-label*="Account"], ytm-mobile-topbar-renderer .mobile-topbar-header-user-avatar')]
+    .find(button => button.offsetWidth > 0);
+}
+
+function visibleViewerCount(element) {
+  if (!element) return "";
+  const values = [element.getAttribute("aria-label"),
+    ...[...element.querySelectorAll('[aria-label]')].slice(0, 8).map(child => child.getAttribute("aria-label")),
+    element.innerText];
+  for (const value of values) {
+    const match = value?.trim().match(/^(\d{1,3}(?:[.,\u00a0\u202f ]\d{3})+|\d{1,8}(?:[.,]\d{1,2})?)(\s?(?:[kKmM]\b|mil\b|mi\b))?(?=$|\s+[^\d\s])/);
+    if (match && match[1].replace(/\D/g, "").length <= 8) return match[1] + (match[2] || "");
+  }
+  return "";
+}
+
+function twitchStreamStatus() {
+  const label = document.querySelector('[data-a-target="video-ref"] .tw-channel-status-text-indicator, [data-a-target="channel-status-text-indicator"]');
+  if (label?.offsetWidth > 0) {
+    const status = label.textContent.trim().toLowerCase();
+    if (["live", "ao vivo", "en directo", "en vivo"].includes(status)) return true;
+    if (status === "offline") return false;
+  }
+  const offline = document.querySelector('[data-a-target="home-offline-carousel"], [data-a-target="offline-text"], [data-test-selector="offline-home-channel-header"], [data-a-target="player-channel-offline"]');
+  if (offline?.offsetWidth > 0)
+    return false;
+}
+
 let headerSnapshot, headerSnapshotAt = 0, headerSnapshotUrl = "";
 function siteStreamMetadata() {
   const now = Date.now(), url = new URL(location.href);
@@ -497,22 +527,28 @@ function siteStreamMetadata() {
   const read = selector => cleanPollText(document.querySelector(selector)?.textContent, 100);
   const owner = youtube ? document.querySelector('ytd-video-owner-renderer, ytd-watch-metadata #owner, ytm-slim-owner-renderer') : null;
   const avatar = youtube ? owner?.querySelector('a#avatar img, #avatar img, yt-avatar-shape img, img#img') :
-    document.querySelector(twitch ? '[data-a-target="stream-avatar"] img, a[data-a-target="channel-header-channel-avatar"] img' :
+    document.querySelector(twitch ? '[data-a-target="stream-avatar"] img, [data-a-target="channel-header-channel-avatar"] img, [data-a-target="stream-info-card-component"] img[src*="profile_image"], [data-a-target="video-info"] img[src*="profile_image"], .channel-root__info img[src*="profile_image"]' :
       '#channel-username img, [data-testid="channel-avatar"] img, #channel-info img[alt]');
+  const page = document.querySelector('link[rel="canonical"]')?.href;
+  const preview = page === url.origin + url.pathname && twitch ?
+    document.querySelector('meta[property="og:image"]')?.content : "";
+  const twitchAvatar = /^https:\/\/static-cdn\.jtvnw\.net\/jtv_user_pictures\/[^/]+-profile_image-\d+x\d+\./.test(preview || "") ? preview : "";
   const names = youtube ? owner ? cleanPollText(owner.querySelector('#channel-name a, .slim-owner-channel-name')?.textContent, 100) : "" :
     read(twitch ? '[data-a-target="stream-info-card-component__title"], a[data-a-target="user-display-name"]' : '#channel-username, [data-testid="channel-username"]');
-  const viewText = read(youtube ? '#view-count, #live-view-count' : twitch ?
-    '[data-a-target="animated-channel-viewers-count"], [data-a-target="stream-viewers-count"]' : '[data-testid="viewer-count"]');
+  const viewerElements = youtube ? '#view-count, #live-view-count, #view-count-info, ytd-video-view-count-renderer .view-count' : twitch ?
+    '[data-a-target="animated-channel-viewers-count"], [data-a-target="stream-viewers-count"]' : '[data-testid="viewer-count"]';
+  const viewers = [...document.querySelectorAll(viewerElements)].map(visibleViewerCount).find(Boolean) || "";
   const started = document.querySelector('meta[itemprop="startDate"]')?.content || "";
-  const account = youtube ? document.querySelector('ytd-masthead #avatar-btn img, ytd-masthead button#avatar-btn yt-img-shadow img') : null;
+  const accountButton = youtube ? youtubeAccountButton() : null;
+  const account = accountButton?.matches('img') ? accountButton : accountButton?.querySelector('img');
   headerSnapshotUrl = key;
   headerSnapshotAt = now;
   return headerSnapshot = {
-    name:names, avatar:avatar?.currentSrc || avatar?.getAttribute("src") || "",
-    viewers:viewText.match(/^[\d.,]+(?:\s?(?:[kKmM]\b|mil\b|mi\b))?/)?.[0] || "",
+    name:names, avatar:avatar?.currentSrc || avatar?.getAttribute("src") || twitchAvatar,
+    viewers, live:twitch ? twitchStreamStatus() : undefined,
     started, duration:twitch ? read('[data-a-target="stream-uptime"], [data-test-selector="stream-uptime"]') : "",
     category:youtube ? "" : read(twitch ? '[data-a-target="stream-game-link"]' : '[data-testid="stream-category"], #channel-category'),
-    signedOut:youtube && !!youtubeMastheadSignIn(),
+    signedIn:!!accountButton, signedOut:youtube && !accountButton && !!youtubeMastheadSignIn(),
     accountAvatar:account?.currentSrc || account?.getAttribute("src") || ""
   };
 }
@@ -533,8 +569,7 @@ function liveHint() {
   if (youtube.live) return youtube;
   if (["www.twitch.tv", "twitch.tv", "m.twitch.tv"].includes(location.hostname.toLowerCase())) {
     const match = location.pathname.match(/^\/([A-Za-z0-9_]{1,25})\/?$/);
-    const indicator = document.querySelector('[data-a-target="video-ref"] .tw-channel-status-text-indicator');
-    if (match && indicator && indicator.getClientRects().length && /^live$/i.test(indicator.textContent.trim())) {
+    if (match && twitchStreamStatus() === true) {
       const title = document.title.replace(/\s*-\s*Twitch\s*$/i, '').trim();
       return {live:true, name:(title || match[1]).slice(0,100)};
     }

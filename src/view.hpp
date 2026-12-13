@@ -161,6 +161,15 @@ class Composer : public QLineEdit {
 };
 
 QString paneStreamTitle(const Source *source, const Config &cfg);
+struct UnlockedEmotes {
+    QHash<QString, Span> items;
+    QString user, error;
+    bool loading = false;
+    quint64 generation = 0;
+};
+void loadUnlockedEmotes(Accounts *accounts, QPointer<QObject> context, QSharedPointer<UnlockedEmotes> catalog,
+                        QString broadcaster, std::function<void()> updated, quint64 generation,
+                        QString cursor = {}, int page = 0);
 QImage roleBadge(const QString &role, int size);
 
 class Pane : public QWidget {

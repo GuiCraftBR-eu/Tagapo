@@ -117,10 +117,37 @@ void NativeTests::youtubeChannelDiscoveryAndChooser() {
     };
     QJsonArray matches;
     bool failed = true;
-    app->hub.similarLive("youtube", "cellbitlives", [&](QJsonArray rows, bool error) { matches = rows; failed = error; });
+    app->hub.similarLive("youtube", "cellbitlives", [&](QJsonArray rows, bool error, QJsonObject) { matches = rows; failed = error; });
     QVERIFY(!failed);
     QCOMPARE(matches.size(), 1);
     QCOMPARE(str(matches.first().toObject()["channel_id"]), "UC2Dkdvw6-ladrHmWZNx2gRA");
+    BytesCallback finishLookup;
+    int requests = 0, completed = 0;
+    app->net.transport = [&](QUrl, QByteArray, QByteArray, QMap<QByteArray, QByteArray>, BytesCallback done) {
+        ++requests;
+        finishLookup = std::move(done);
+    };
+    const auto verify = [&](QJsonArray rows, bool error, QJsonObject header) {
+        QVERIFY(!error);
+        QVERIFY(rows.isEmpty());
+        QCOMPARE(str(header["avatar"]), "https://static-cdn.jtvnw.net/channel.png");
+        QCOMPARE(header["live"], QJsonValue(false));
+        ++completed;
+    };
+    const auto offlineResponse = R"({"data":{"user":{"id":"123","login":"paired","displayName":"Paired","profileImageURL":"https://static-cdn.jtvnw.net/channel.png","stream":null}}})";
+    app->hub.similarLive("twitch", "paired", verify);
+    app->hub.similarLive("twitch", "paired", verify);
+    QCOMPARE(requests, 1);
+    QVERIFY(bool(finishLookup));
+    finishLookup(offlineResponse, {});
+    QCOMPARE(completed, 2);
+    app->hub.similarLive("twitch", "paired", verify);
+    QCOMPARE(requests, 1);
+    QCOMPARE(completed, 3);
+    app->hub.similarLive("twitch", "paired", verify, true);
+    QCOMPARE(requests, 2);
+    finishLookup(offlineResponse, {});
+    QCOMPARE(completed, 4);
     app->net.transport = originalTransport;
 
     QString notice;

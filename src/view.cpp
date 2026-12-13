@@ -3134,18 +3134,10 @@ QJsonObject Pane::serialize() const {
     return {{"sources", keys}, {"pane_id", uid}, {"header_lines", headerLines}};
 }
 
-struct UnlockedEmotes {
-    QHash<QString, Span> items;
-    QString user, error;
-    bool loading = false;
-    quint64 generation = 0;
-};
-
-static void loadUnlockedEmotes(Accounts *accounts, QPointer<QDialog> dialog,
-                               QSharedPointer<UnlockedEmotes> catalog, QString broadcaster,
-                               std::function<void()> done, quint64 generation, QString cursor = {},
-                               int page = 0) {
-    if (!dialog || generation != catalog->generation) {
+void loadUnlockedEmotes(Accounts *accounts, QPointer<QObject> context, QSharedPointer<UnlockedEmotes> catalog,
+                        QString broadcaster, std::function<void()> done, quint64 generation,
+                        QString cursor, int page) {
+    if (!context || generation != catalog->generation) {
         return;
     }
     QMap<QString, QString> params{{"user_id", catalog->user}};
@@ -3158,7 +3150,7 @@ static void loadUnlockedEmotes(Accounts *accounts, QPointer<QDialog> dialog,
     accounts->helix(
         "chat/emotes/user",
         [=](QJsonObject data, QString error) {
-            if (!dialog || generation != catalog->generation) {
+            if (!context || generation != catalog->generation) {
                 return;
             }
             if (!error.isEmpty()) {
@@ -3186,7 +3178,7 @@ static void loadUnlockedEmotes(Accounts *accounts, QPointer<QDialog> dialog,
             catalog->loading = more;
             done();
             if (more) {
-                loadUnlockedEmotes(accounts, dialog, catalog, broadcaster, done, generation, next, page + 1);
+                loadUnlockedEmotes(accounts, context, catalog, broadcaster, done, generation, next, page + 1);
             }
         },
         "GET", params);
@@ -3336,7 +3328,7 @@ void Pane::openEmotes() {
         unlocked->items.clear();
         ++unlocked->generation;
         populate();
-        loadUnlockedEmotes(hub->accounts, safe, unlocked, source->room(), populate, unlocked->generation);
+        loadUnlockedEmotes(hub->accounts, QPointer<QObject>(safe.data()), unlocked, source->room(), populate, unlocked->generation);
     };
     connect(search, &QLineEdit::textChanged, dialog, [=] {
         *page = 0;

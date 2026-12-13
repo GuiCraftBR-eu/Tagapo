@@ -62,7 +62,7 @@ async function chooseMixedChat(tab, chat, submittedCode) {
   const needsCode = !browserChatSettings.browserChatCode || pairingFailed;
   const online = desktop.ready && desktop.browserChat;
   if (needsCode || !online) {
-    browserChatChoices.set(tab, {url:chat.url, show:true, mixed:false});
+    browserChatChoices.set(tab, {url:chat.url, show:true, mixed:true});
     chat.port.postMessage({type:"mixed-setup", needsCode, online, rejected:pairingFailed});
     return;
   }
@@ -78,6 +78,8 @@ api.storage.onChanged.addListener((changes, area) => {
     browserChatSettings[key] = changes[key].newValue;
     pairingFailed = false;
     if (key === "replaceLiveChat") browserChatChoices.clear();
+    else for (const [tab, choice] of browserChatChoices)
+      if (choice.rejected) browserChatChoices.set(tab, {url:choice.url, show:choice.show});
     for (const [tab, chat] of browserChats) if (key === "replaceLiveChat" || chat.mixed) closeBrowserChat(tab);
   }
 });
@@ -169,7 +171,17 @@ async function browserChatResponse(data) {
   if (data.status === 401) pairingFailed = true;
   const state = pending.url.pathname === "/api/state";
   try {
-    const body = state && data.status === 200 ? await mixedState(data.tab, chat, pending.url, data.body) : data.body;
+    let body = state && data.status === 200 ? await mixedState(data.tab, chat, pending.url, data.body) : data.body;
+    const group = pending.url.searchParams.get("group");
+    const source = chat.sources?.find(item => item.key === pending.url.searchParams.get("source"));
+    if (data.status === 200 && pending.url.pathname === "/api/emotes" && group && source?.site &&
+        (group !== "subs" || !body.account)) {
+      const website = await siteCall(data.tab, source, false, {action:"emotes", group});
+      if (website?.status === 200) {
+        const emotes = new Map([...(website.body.emotes || []), ...(body.emotes || [])].map(emote => [emote.name, emote]));
+        body = {...body, emotes:[...emotes.values()]};
+      }
+    }
     sendBrowserReply(data.tab, chat, data.request, data.status, body, state);
   } catch (_) {
     sendBrowserReply(data.tab, chat, data.request, 503, {error:"Waiting for the website chat…"});
@@ -226,9 +238,16 @@ async function siteState(tab, chat, after, revision) {
   const source = siteSource(chat.url, chat.replay, chat.title, liveStates.get(tab)?.name, chat.metadata);
   const result = await siteCall(tab, source, chat.replay, {action:"state", after, revision});
   const state = result?.status === 200 ? result.body : {};
-  source.readOnly = chat.replay || state.readOnly === true;
-  source.canSignIn = source.platform === "youtube" && !chat.replay && source.readOnly && chat.metadata?.signedOut === true;
-  if (state.readOnly && !chat.replay) source.modes = "Sign in on the website to chat.";
+  const active = liveStates.get(tab);
+  if (active?.url === chat.url && active.live) source.stream = {...source.stream, live:true};
+  source.readOnly = chat.replay || state.readOnly !== false;
+  const youtube = source.platform === "youtube";
+  source.canSignIn = youtube && !chat.replay && source.readOnly && chat.metadata?.signedOut === true;
+  source.openWebsiteChat = youtube && !chat.replay && source.readOnly && !source.canSignIn;
+  if (state.readOnly && !chat.replay) {
+    source.modes = !youtube || source.canSignIn ? "Sign in on the website to chat." :
+      state.restriction || "YouTube chat input is unavailable.";
+  }
   return {...state, sources:[source], live:!chat.replay, replay:chat.replay, ready:state.ready === true,
     panels:chat.replay ? [] : sitePanels(tab, source, state.panels),
     pairingRejected:browserChatChoices.get(tab)?.rejected === true};
@@ -238,8 +257,21 @@ async function mixedState(tab, chat, url, desktopState) {
   const mix = chat.log ||= {after:0, revision:1, deskAfter:0, deskRevision:0, siteAfter:0, siteRevision:0, rows:[]};
   const website = await siteState(tab, chat, mix.siteAfter, mix.siteRevision);
   const anchor = website.sources[0];
+  anchor.creator = desktopState.anchor || anchor.key;
+  anchor.subscriberEmotes = desktopState.subscriberEmotes === true;
   const others = (desktopState.sources || []).filter(source => source.key !== anchor.key && source.url !== anchor.url);
   const linked = new Set(others.map(source => source.key));
+  const headers = desktopState.channelHeaders || [];
+  for (const source of [anchor, ...others]) {
+    const header = headers.find(row => row.creator === source.creator);
+    if (!header) continue;
+    const websiteFields = Object.fromEntries(Object.entries(source.stream || {}).filter(([, value]) => value != null && value !== ""));
+    source.avatar ||= header.avatar;
+    source.title ||= header.title;
+    source.stream = {...header.stream, ...websiteFields};
+  }
+  const activeCreators = new Set([anchor.creator, ...others.map(source => source.creator)]);
+  const offlineHeaders = headers.filter(row => row.stream?.live === false && !activeCreators.has(row.creator));
   const rows = mix.rows.filter(entry => entry.site ? !website.reset : !desktopState.reset && linked.has(entry.message.source));
   if (rows.length !== mix.rows.length) mix.revision++;
   mix.deskAfter = desktopState.after || 0;
@@ -258,6 +290,7 @@ async function mixedState(tab, chat, url, desktopState) {
   const reset = mix.revision !== Number(url.searchParams.get("revision"));
   return {...desktopState, mixed:true, ready:website.ready, live:true,
     sources:[anchor, ...others.map(source => ({...source, readOnly:false}))],
+    offlineHeaders,
     panels:[...website.panels, ...(desktopState.panels || []).filter(panel => linked.has(panel.source))],
     after:mix.after, revision:mix.revision, reset,
     messages:mix.rows.filter(row => reset || row.message.seq > Number(url.searchParams.get("after"))).map(row => row.message)};
@@ -271,7 +304,8 @@ function nativeAction(tab, chat, message, url) {
   if (action === "youtube-sign-in" && message.method === "POST") {
     if (!target?.site || !target.canSignIn) return Promise.resolve({status:409, body:{error:"Action unavailable."}});
     return signInReturnsLoaded.then(async () => {
-      await saveSignInReturn(tab, {url:target.url, expires:Date.now() + 15 * 60 * 1000, navigated:false});
+      await saveSignInReturn(tab, {url:target.url, expires:Date.now() + 15 * 60 * 1000, navigated:false,
+        mixed:browserChatChoices.get(tab)?.mixed});
       const result = await api.tabs.sendMessage(tab, {type:"youtube-site-sign-in",
         video:new URL(target.url).searchParams.get("v")}, {frameId:0}).catch(() => null);
       if (result?.ok) return {status:200, body:result};
@@ -297,8 +331,10 @@ function nativeAction(tab, chat, message, url) {
     return Promise.resolve({status:200, body:{language:(globalThis.navigator?.language || "").toLowerCase().startsWith("pt") ? "pt-BR" : "en"}});
   if (target?.site && !chat.replay && message.method === "POST" && ["vote", "predict", "open-prediction"].includes(action))
     return siteEngagement(tab, target, action, message.body);
+  const group = url.searchParams.get("group");
+  if (target?.site && chat.mixed && action === "emotes" && message.method === "GET" && group) return null;
   if (target?.site && ["emotes", "completion", "user-history", "profile"].includes(action))
-    return siteCall(tab, target, chat.replay, {action, prefix:url.searchParams.get("prefix"),
+    return siteCall(tab, target, chat.replay, {action, group, prefix:url.searchParams.get("prefix"),
       seq:row?.original ?? url.searchParams.get("seq"), mention:url.searchParams.get("mention")});
   if (!chat.mixed || target?.site) return Promise.resolve({status:404, body:{error:"Action unavailable."}});
   return null;
@@ -656,14 +692,14 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
       if (returnTo && (returnTo.expires <= Date.now() || (!replay && returnTo.navigated && returnTo.url === url))) {
         saveSignInReturn(tab);
         if (returnTo.expires > Date.now())
-          browserChatChoices.set(tab, {url, show:true, mixed:false});
+          browserChatChoices.set(tab, {url, show:true, mixed:returnTo.mixed});
       }
       if (message.type === "browser-chat-enable")
         browserChatChoices.set(tab, {...browserChatChoices.get(tab), url, show:true});
       if (chatState(tab, replay)?.url !== url) {
         closeBrowserChat(tab); respond({}); return;
       }
-      const mixed = !replay && browserChatChoices.get(tab)?.mixed === true && desktop.ready &&
+      const mixed = !replay && browserChatChoices.get(tab)?.mixed !== false && desktop.ready &&
         desktop.browserChat && !pairingFailed && !!browserChatSettings.browserChatCode;
       let chat = browserChats.get(tab);
       const now = Date.now();
@@ -682,7 +718,8 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
       chat.metadata = {name:short(supplied.name, 100), avatar:safeAvatar(supplied.avatar),
         category:short(supplied.category, 100), viewers:short(supplied.viewers, 35),
         started:short(supplied.started, 35), duration:short(supplied.duration, 24),
-        signedOut:supplied.signedOut === true, accountAvatar:safeAvatar(supplied.accountAvatar)};
+        live:typeof supplied.live === "boolean" ? supplied.live : undefined,
+        signedOut:supplied.signedIn !== true && supplied.signedOut === true, accountAvatar:safeAvatar(supplied.accountAvatar)};
       respond({session:chat.session, replay:chat.replay, visible:chat.ready && chat.rendered && showBrowserChat(tab, url) && now - chat.updated < 5000});
     }).catch(() => respond({}));
     return true;

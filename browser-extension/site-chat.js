@@ -20,13 +20,14 @@
     twitch: '.chat-line__message, [data-a-target="chat-line-message"], .video-chat__message, .vod-message, .user-notice-line',
     kick: '[data-index], [data-message-id]'
   }[platform];
+  const youtubeComposer = 'yt-live-chat-message-input-renderer, yt-live-chat-message-input-view-model, yt-live-chat-input-panel-renderer';
   const editorSelector = {
-    youtube: 'yt-live-chat-message-input-renderer #input[contenteditable="true"]',
+    youtube: ':is(' + youtubeComposer + ') :is(#input, [role="textbox"], textarea, [contenteditable])',
     twitch: '[data-a-target="chat-input"][contenteditable="true"], textarea[data-a-target="chat-input"]',
     kick: '[data-testid="chat-input"][contenteditable="true"]'
   }[platform];
   const sendSelector = {
-    youtube: 'yt-live-chat-message-input-renderer #send-button button',
+    youtube: ':is(' + youtubeComposer + ') :is(#send-button button, button#send-button, button[data-testid="send-button"])',
     twitch: 'button[data-a-target="chat-send-button"]',
     kick: 'button#send-message-button'
   }[platform];
@@ -37,7 +38,8 @@
   }[platform];
   const replySelector = 'button[data-a-target="chat-reply-button"], button[data-testid="reply-button"], button[title="Reply"], button[aria-label^="Reply"], button[aria-label^="Click to reply"], button[title="Responder"], button[aria-label^="Responder"]';
   const text = (element, limit = 500) => (element?.textContent || '').trim().slice(0, limit);
-  const visible = element => element?.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible';
+  const visible = element => element?.offsetWidth > 0 && element.offsetHeight > 0 &&
+    !element.closest('[hidden], [inert], [aria-hidden="true"]') && getComputedStyle(element).visibility === 'visible';
   const unique = selector => {
     const matches = [...document.querySelectorAll(selector)].filter(visible);
     return matches.length === 1 ? matches[0] : null;
@@ -246,6 +248,23 @@
       .slice(0, prefix ? 12 : 200).map(([name, url]) => ({name, url}));
   }
 
+  function pickerCatalog(group) {
+    if (!group) return catalog('');
+    const found = group === 'channel' ? new Map(emotes) : new Map();
+    const pickers = 'yt-live-chat-emoji-picker-renderer, [data-a-target="emote-picker"], [data-test-selector="emote-picker"], [data-testid="emote-picker"]';
+    for (const section of document.querySelectorAll(':is(' + pickers + ') :is([data-emote-group], [role="group"][aria-label])')) {
+      const label = (section.dataset.emoteGroup || section.getAttribute('aria-label') || '').toLowerCase();
+      const sectionGroup = /\b(global|globais)\b/.test(label) ? 'global' :
+        /\b(subs|subscriptions|subscribers|inscritos)\b/.test(label) ? 'subs' : 'channel';
+      if (sectionGroup !== group) continue;
+      for (const image of section.querySelectorAll('img')) {
+        const name = (image.alt || image.title || '').trim().slice(0, 100), url = imageUrl(image);
+        if (name && url) found.set(name, url);
+      }
+    }
+    return Array.from(found, ([name, url]) => ({name, url}));
+  }
+
   async function youtubePublicProfile(user) {
     if (!user.profileUrl) return {};
     const url = new URL(user.profileUrl);
@@ -324,13 +343,30 @@
     return (editor.value ?? editor.innerText ?? '').replace(/[\u200b\ufeff]/g, '').trim();
   }
 
+  function chatEditor() {
+    if (platform !== 'youtube') return unique(editorSelector);
+    const editable = [...document.querySelectorAll(editorSelector)].filter(element =>
+      visible(element) && !element.closest('[disabled], [aria-disabled="true"]') &&
+      (element.matches('textarea:not([readonly])') ||
+        (element.hasAttribute('contenteditable') && element.isContentEditable)));
+    const primary = editable.filter(element => element.id === 'input');
+    return primary.length === 1 ? primary[0] : editable.length === 1 ? editable[0] : null;
+  }
+
+  function youtubeRestriction() {
+    const selector = 'yt-live-chat-restricted-participation-renderer, yt-live-chat-restricted-participation-view-model';
+    const panel = [...document.querySelectorAll(selector)].find(visible);
+    return text(panel?.querySelector('#message, #message-text') || panel, 180);
+  }
+
   async function sendMessage(info, body) {
     if (info.replay) return reply(403, 'VOD replay is read-only.');
     const content = typeof body?.text === 'string' ? body.text.trim() : '';
     if (!content || Array.from(content).length > (platform === 'youtube' ? 200 : 500) || /[\r\n\u0000]/.test(content))
       return reply(400, 'Invalid message or reply.');
-    const editor = unique(editorSelector), send = unique(sendSelector);
-    if (!editor || !send) return reply(403, loggedOut);
+    const editor = chatEditor();
+    if (!editor) return reply(403, platform === 'youtube' ?
+      youtubeRestriction() || 'YouTube chat input is unavailable.' : loggedOut);
     if (busy) return reply(429, 'Please wait and try again.');
     if (composeValue(editor) || editor.querySelector('img, [data-lexical-decorator]'))
       return reply(409, 'The website chat box has a draft.');
@@ -347,7 +383,7 @@
     try {
       if (!matchesChannel(info.url, false)) return reply(409, 'Invalid channel.');
       if (target) target.click();
-      const active = unique(editorSelector);
+      const active = chatEditor();
       if (!active || composeValue(active)) return reply(409, 'The website chat box has a draft.');
       active.focus({preventScroll:true});
       if (platform === 'kick' && active.dataset.lexicalEditor)
@@ -357,8 +393,12 @@
       await delay(75);
       const button = unique(sendSelector);
       if (!matchesChannel(info.url, false) || composeValue(active) !== content || !button ||
-          button.disabled || button.getAttribute('aria-disabled') === 'true')
+          button.disabled || button.getAttribute('aria-disabled') === 'true') {
+        if (platform === 'youtube' && active.isConnected && matchesChannel(info.url, false) &&
+            document.activeElement === active && composeValue(active) === content)
+          document.execCommand('undo');
         return reply(409, 'Check the website chat before trying again.');
+      }
       button.click();
       for (let attempt = 0; attempt < 12; attempt++) {
         await delay(125);
@@ -377,12 +417,14 @@
     if (action === 'state') {
       const cursor = Number(info.after) || 0;
       const reset = revision !== Number(info.revision) || cursor > seq;
-      return ok({ready:!!root, reset, revision, after:seq, readOnly:replay || !unique(editorSelector),
+      const readOnly = replay || !chatEditor();
+      return ok({ready:!!root, reset, revision, after:seq, readOnly,
+        restriction:!replay && readOnly && platform === 'youtube' ? youtubeRestriction() : '',
         messages:[...messages.values()].filter(row => reset || row.value.seq > cursor).map(row => row.value),
         panels:replay ? [] : pinned(key)});
     }
     if (action === 'send') return sendMessage(info, body);
-    if (action === 'emotes') return ok({emotes:catalog('')});
+    if (action === 'emotes') return ok({emotes:pickerCatalog(info.group)});
     if (action === 'completion') return ok({suggestions:catalog(String(info.prefix || '').slice(0, 100))});
     if (action === 'profile') {
       const row = messages.get(Number(info.seq));

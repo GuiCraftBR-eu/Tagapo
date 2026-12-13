@@ -33,6 +33,8 @@ const title = 'A long stream title that remains available on hover and must fit 
 const code = 'a'.repeat(64), frames = new Map(), calls = [];
 const server = http.createServer();
 const linked = {key:'abcdefgh123', creator:'youtube:UC1234567890123456789012', name:'Creator Live', platform:'youtube', url:youtube};
+const offline = {key:'kick:creatoroffline', creator:'kick:creatoroffline', name:'Creator Offline', platform:'kick',
+  avatar:ownerAvatar, title:'Next stream tomorrow', stream:{live:false}};
 server.on('upgrade', (req, socket, head) => {
   if (!Faye.isWebSocket(req)) { socket.destroy(); return; }
   const ws = new Faye(req, socket, head);
@@ -45,7 +47,7 @@ server.on('upgrade', (req, socket, head) => {
     const reply = (status, body) => ws.send(JSON.stringify({type:'browser-chat-result', tab, session, request, status, body}));
     if (op === 'close') { frames.delete(tab); return; }
     if (op === 'open') {
-      if (data.code !== code || !data.websiteAnchor || data.url !== twitch) { reply(401, {error:'Pair again on your PC.'}); return; }
+      if (data.code !== code || !data.websiteAnchor) { reply(401, {error:'Pair again on your PC.'}); return; }
       frames.set(tab, {session, linked:false});
       reply(200, {ok:true});
       return;
@@ -61,7 +63,8 @@ server.on('upgrade', (req, socket, head) => {
       reply(200, {
         sources:frame.linked ? [linked] : [],
         matches:frame.linked ? [] : [{...linked, key:linked.creator}],
-        linked:['twitch:creator', ...(frame.linked ? [linked.creator] : [])],
+        linked:['twitch:creator', offline.creator, ...(frame.linked ? [linked.creator] : [])],
+        channelHeaders:[offline], subscriberEmotes:true,
         anchor:'twitch:creator', live:true, ready:true, searching:false,
         messages:reset && frame.linked ? [{seq:1, source:linked.key, name:'Linked viewer', text:'Linked message'}] : [],
         reset, after:frame.linked ? 1 : 0, revision
@@ -70,6 +73,9 @@ server.on('upgrade', (req, socket, head) => {
     }
     case '/api/link': frame.linked = true; reply(200, {ok:true}); break;
     case '/api/discover': reply(200, {ok:true, searching:false}); break;
+    case '/api/emotes': reply(200, api.searchParams.get('group') === 'subs' ?
+      {account:'viewer', emotes:Array.from({length:205}, (_, i) => ({name:'Subscriber' + String(i).padStart(3,'0'), url:emote}))} :
+      {emotes:[{name:'DesktopGlobal',url:emote}]}); break;
     default: reply(404, {});
     }
   });
@@ -79,9 +85,11 @@ const style = '<style>.site-chat{display:block;width:340px;height:620px;border:1
   '#outside{position:absolute;left:410px;top:40px}.web-editor{border:1px solid;min-height:20px}</style>';
 const face = '<img src="' + emote + '" alt="Kappa">';
 const twitchRow = '<div class="chat-line__message" data-message-id="original"><span data-a-target="chat-message-username" data-a-user="viewer">Viewer</span>' +
-  '<span data-a-target="chat-line-message-body">Live message ' + face + '</span><button type="button" data-a-target="chat-reply-button">Reply</button></div>';
+  '<img class="chat-badge" src="' + emote + '" alt="Moderator"><span data-a-target="chat-line-message-body">Live message ' +
+  face + '</span><button type="button" data-a-target="chat-reply-button">Reply</button></div>';
 const actions = '<script>const editor = document.querySelector(".web-editor");' +
   'const submit = document.querySelector(".web-send");' +
+  'if (submit?.hasAttribute("data-delayed")) editor.addEventListener("input", () => {submit.hidden = !editor.textContent.trim();});' +
   'document.querySelector("[data-a-target=chat-reply-button]")?.addEventListener("click", () => document.body.dataset.replied = "yes");' +
   'submit?.addEventListener("click", () => {const text = editor.innerText.trim(); if (!text) return;' +
   'document.body.dataset.sent = text; document.body.dataset.sentCount = Number(document.body.dataset.sentCount || 0) + 1; editor.textContent = "";});</script>';
@@ -118,12 +126,14 @@ function website(url) {
     '<yt-live-chat-item-list-renderer style="display:block"><div id="items">' +
     '<yt-live-chat-text-message-renderer id="message-1"><span id="author-name">@YTViewer</span><span id="message">' +
     (replay ? 'Replay message' : 'YouTube message') + '</span></yt-live-chat-text-message-renderer></div></yt-live-chat-item-list-renderer>' +
-    (replay || !youtubeSignedIn ? '' : '<yt-live-chat-message-input-renderer><div class="web-editor" id="input" contenteditable="true"></div>' +
-      '<div id="send-button"><button class="web-send">Send</button></div></yt-live-chat-message-input-renderer>') + actions;
+    (replay || !youtubeSignedIn ? '' : '<yt-live-chat-message-input-renderer>' +
+      '<div id="input" contenteditable="true" hidden></div><div class="web-editor" id="input" role="textbox" contenteditable="plaintext-only"></div>' +
+      '<div id="send-button"><button class="web-send" data-delayed hidden>Send</button></div></yt-live-chat-message-input-renderer>') + actions;
   return header + '<ytd-masthead>' + (youtubeSignedIn ?
     '<button id="avatar-btn"><img src="' + accountAvatar + '" alt=""></button>' :
     '<a href="' + youtubeLogin + '">Sign in</a>') + '</ytd-masthead>' +
     '<ytd-video-owner-renderer><a id="avatar"><img src="' + ownerAvatar + '" alt=""></a><div id="channel-name"><a href="/@CreatorLive">Creator Live</a></div></ytd-video-owner-renderer>' +
+    '<div id="view-count" aria-label="43,509 watching">12345678901234567890123456789</div>' +
     '<ytd-live-chat-frame id="chat" class="site-chat"><iframe title="Site chat" src="/live_chat' +
     (replay ? '_replay' : '') + '?v=' + u.searchParams.get('v') + '"></iframe></ytd-live-chat-frame>' + media;
 }
@@ -167,7 +177,16 @@ async function typeAndSend(frame, text) {
     let chat = await replace(page, twitch, 'Live message');
     assert.equal(context.pages().length, 2, 'The site button must work without opening pairing setup.');
     assert.equal(await worker.evaluate(() => desktop.ready), false);
-    assert(await chat.locator('.stream-title > span:last-child').evaluate(el => el.scrollWidth > el.clientWidth));
+    const titleText = chat.locator('.stream-title > span:last-child');
+    assert(await titleText.evaluate(el => el.scrollHeight > el.clientHeight));
+    const resize = chat.locator('#header-resize'), point = await resize.boundingBox();
+    await page.mouse.move(point.x + 50, point.y + 2);
+    await page.mouse.down(); await page.mouse.move(point.x + 50, point.y + 35, {steps:5}); await page.mouse.up();
+    assert.equal(await resize.getAttribute('aria-valuenow'), '3');
+    assert((await titleText.evaluate(el => el.clientHeight)) > 16);
+    chat = await replace(page, twitch, 'Live message');
+    assert.equal(await chat.locator('#header-resize').getAttribute('aria-valuenow'), '3');
+    await chat.locator('#header-resize').dblclick();
     assert.equal(await chat.locator('.event-icon').getAttribute('src'), icons.prime);
     const originalPageCount = context.pages().length;
     await chatMenu(chat, 'Mixed chats');
@@ -177,6 +196,20 @@ async function typeAndSend(frame, text) {
     await chat.getByRole('button', {name:'Connect', exact:true}).click();
     await chat.getByText('Open the desktop app and select Connect.').waitFor();
     await chat.locator('#mixed-setup-close').click();
+
+    await chat.locator('#messages img.emote').first().hover();
+    await chat.getByText('Twitch · Emote', {exact:true}).waitFor();
+    await chat.locator('#messages img.badge').first().hover();
+    await chat.getByText('Twitch · Badge', {exact:true}).waitFor();
+    await page.locator('#outside').hover();
+    await chat.locator('.asset-tooltip').waitFor({state:'hidden'});
+    await chat.getByRole('button', {name:'Choose emote'}).click();
+    await chat.getByRole('button', {name:'Kappa', exact:true}).waitFor();
+    await chat.getByRole('tab', {name:'Emojis', exact:true}).click();
+    await chat.getByRole('button', {name:'😀', exact:true}).click();
+    await chat.locator('#close-picker').click();
+    assert.equal(await chat.locator('#message').inputValue(), '😀 ');
+    await chat.locator('#message').clear();
 
     await chatMenu(chat, 'Appearance');
     await chat.getByLabel('Message font size (pt)', {exact:true}).fill('15');
@@ -243,6 +276,8 @@ async function typeAndSend(frame, text) {
     const youtubePage = await context.newPage();
     const youtubeChat = await replace(youtubePage, youtube, 'YouTube message');
     assert.equal(await youtubeChat.locator('.stream-title img.channel-icon').getAttribute('src'), ownerAvatar);
+    assert.match(await youtubeChat.locator('.stream-title').textContent(), /43,509/);
+    assert.doesNotMatch(await youtubeChat.locator('.stream-title').textContent(), /1234567890/);
     await youtubeChat.getByRole('button', {name:'Sign in to YouTube'}).click();
     await youtubePage.waitForURL(youtubeLogin);
     const returns = await worker.evaluate(() => chrome.storage.session.get(null));
@@ -259,6 +294,18 @@ async function typeAndSend(frame, text) {
     assert.equal(await websiteYouTube.locator('body').getAttribute('data-sent'), 'YouTube fixture message',
       JSON.stringify({feedback:await youtubeChat.locator('#chat-feedback').textContent(),
         editor:await websiteYouTube.locator('.web-editor').innerText(), draft:await youtubeChat.locator('#message').inputValue()}));
+    await websiteYouTube.locator('.web-editor').evaluate(editor => {
+      editor.setAttribute('aria-disabled', 'true');
+      editor.insertAdjacentHTML('afterend', '<yt-live-chat-restricted-participation-renderer>Members-only chat</yt-live-chat-restricted-participation-renderer>');
+    });
+    await youtubeChat.getByText('Members-only chat', {exact:true}).waitFor();
+    assert.equal(await youtubeChat.getByRole('button', {name:'Sign in to YouTube'}).count(), 0);
+    await youtubeChat.getByRole('button', {name:'Open YouTube chat'}).waitFor();
+    await websiteYouTube.locator('.web-editor').evaluate(editor => {
+      editor.removeAttribute('aria-disabled');
+      editor.nextElementSibling.remove();
+    });
+    await youtubeChat.locator('#message').waitFor();
 
     const kickPage = await context.newPage();
     const kickChat = await replace(kickPage, kick, 'Kick message');
@@ -279,19 +326,29 @@ async function typeAndSend(frame, text) {
       }
     }
 
+    assert.equal(calls.length, 0, 'Standalone reading must work before the desktop connects.');
     await new Promise(resolve => server.listen(38496, '127.0.0.1', resolve));
     await worker.evaluate(code => chrome.storage.local.set({browserChatCode:code}), code);
     await page.bringToFront();
-    await page.waitForFunction(async () => document.querySelector('iframe[title="YT-Chatterino chat"]')?.style.visibility === 'visible');
     for (let attempt = 0; attempt < 60 && !await worker.evaluate(() => desktop.ready); attempt++) await delay(100);
     assert(await worker.evaluate(() => desktop.ready));
-    assert.equal(calls.length, 0, 'Pairing must not move standalone reading to the app.');
-    await chatMenu(chat, 'Mixed chats');
     await page.waitForFunction(previous => {
       const panel = document.querySelector('iframe[title="YT-Chatterino chat"]');
       return panel && panel.src !== previous && panel.style.visibility === 'visible';
     }, session);
     await chat.getByText('Live message', {exact:false}).first().waitFor();
+    const offlineTitle = chat.locator('.stream-title').filter({hasText:'Offline - Next stream tomorrow'});
+    assert.equal(await offlineTitle.locator('img').getAttribute('src'), ownerAvatar);
+    await chat.getByRole('button', {name:'Choose emote'}).click();
+    await chat.getByText('Subscriber emotes enabled for @viewer').waitFor();
+    await chat.getByRole('button', {name:'Next', exact:true}).click();
+    await chat.getByRole('button', {name:'Subscriber204', exact:true}).waitFor();
+    await chat.locator('#emote-search').fill('subscriber001');
+    await chat.getByRole('button', {name:'Subscriber001', exact:true}).waitFor();
+    await chat.getByRole('tab', {name:'Global', exact:true}).click();
+    await chat.locator('#emote-search').clear();
+    await chat.getByRole('button', {name:'DesktopGlobal', exact:true}).waitFor();
+    await chat.locator('#close-picker').click();
     await chatMenu(chat, /^Live channels/);
     await chat.getByRole('button', {name:'Search again'}).click();
     await chat.getByRole('button', {name:'Search again'}).click();
@@ -311,7 +368,7 @@ async function typeAndSend(frame, text) {
     }, mixed);
     await chat.getByText('Live message', {exact:false}).first().waitFor();
     assert.equal(await chat.getByText('Linked message', {exact:false}).count(), 0);
-    console.log('PASS: standalone sends and replay, mixed pairing in the panel and linking, appearance persistence, website YouTube sign-in and avatars, desktop-style profiles, hover pause, emotes and warm engagement');
+    console.log('PASS: resizable stream titles, emote and badge previews, paged emotes, automatic mixed chat, offline headers, YouTube sign-in and restrictions, standalone sends, replay, and engagement');
   } finally {
     await context.close();
     if (server.listening) await new Promise(resolve => server.close(resolve));

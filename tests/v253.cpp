@@ -144,7 +144,7 @@ void NativeTests::browserSyncAndLateChatAttachment() {
     int kickLookups = 0;
     app->net.transport = [&kickLookups](QUrl url, QByteArray, QByteArray, QMap<QByteArray,QByteArray>, BytesCallback done) {
         if (url.host() == "kick.com" && url.path() == "/api/v2/channels/latechannel") {
-            if (++kickLookups == 1) done(R"({"livestream":{"session_title":"Kick simulcast"}})", {});
+            if (++kickLookups == 1) done(R"({"user":{"username":"Late","profile_pic":"https://files.kick.com/picture.png"},"livestream":{"session_title":"Kick simulcast"}})", {});
             else done({}, "HTTP 503");
         } else done({}, "Fixture offline");
     };
@@ -198,7 +198,12 @@ void NativeTests::browserSyncAndLateChatAttachment() {
     QCOMPARE(rpc("request", url, "/api/state")["body"].toObject()["sources"].toArray().size(), 2);
     kick->header["live"] = false;
     QTest::qWait(210);
-    QCOMPARE(rpc("request", url, "/api/state")["body"].toObject()["sources"].toArray().size(), 1);
+    const auto offline = rpc("request", url, "/api/state")["body"].toObject();
+    QCOMPARE(offline["sources"].toArray().size(), 1);
+    QCOMPARE(offline["channelHeaders"].toArray().size(), 1);
+    const auto offlineHeader = offline["channelHeaders"].toArray().first().toObject();
+    QCOMPARE(str(offlineHeader["avatar"]), "https://files.kick.com/picture.png");
+    QCOMPARE(offlineHeader["stream"].toObject()["live"], QJsonValue(false));
     app->vodBridge->removeLivePlayer(browserClient + ":7");
     const QString websiteId = "abcdefgh123", website = "https://www.youtube.com/watch?v=" + websiteId;
     const QString websiteChannel = "UC1234567890123456789012";

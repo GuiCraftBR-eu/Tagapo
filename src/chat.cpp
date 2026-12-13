@@ -3209,7 +3209,7 @@ QList<QPair<QString, QString>> similarChannelLookups(const QString &platform, co
 
 void Hub::scanSimilarLive(QList<QPair<QString, QString>> requests, std::function<bool()> active,
                           std::function<void(QString, QString, QJsonArray, bool)> result,
-                          std::function<void()> finished, QHash<QString, QJsonArray> *cache) {
+                          std::function<void()> finished, QHash<QString, QJsonArray> *cache, bool refresh) {
     struct Search {
         QList<QPair<QString, QString>> requests;
         qsizetype next = 0;
@@ -3219,7 +3219,7 @@ void Hub::scanSimilarLive(QList<QPair<QString, QString>> requests, std::function
     auto state = std::make_shared<Search>();
     state->requests = std::move(requests);
     auto pump = std::make_shared<std::function<void()>>();
-    *pump = [this, state, active, result, finished, cache, weak = std::weak_ptr(pump)] {
+    *pump = [this, state, active, result, finished, cache, refresh, weak = std::weak_ptr(pump)] {
         if (state->completed || state->pumping) return;
         const auto again = weak.lock();
         if (!again) return;
@@ -3239,7 +3239,9 @@ void Hub::scanSimilarLive(QList<QPair<QString, QString>> requests, std::function
             };
             if (cache && cache->contains(key)) {
                 QTimer::singleShot(0, this, [completed, cached = cache->value(key)] { completed(cached, false); });
-            } else similarLive(platform, candidate, std::move(completed));
+            } else similarLive(platform, candidate, [completed](QJsonArray streams, bool failed, QJsonObject) {
+                completed(streams, failed);
+            }, refresh);
         }
         state->pumping = false;
         if (!active() || (state->running == 0 && state->next == state->requests.size())) {
@@ -3250,9 +3252,40 @@ void Hub::scanSimilarLive(QList<QPair<QString, QString>> requests, std::function
     (*pump)();
 }
 
-void Hub::similarLive(const QString &platform, const QString &candidate, std::function<void(QJsonArray, bool)> completed) {
+void Hub::similarLive(const QString &platform, const QString &candidate, SimilarReply done, bool refresh) {
+    const auto key = platform + ':' + candidate;
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    if (!refresh) {
+        const auto cached = similarResults.constFind(key);
+        if (cached != similarResults.cend() && cached->expires > now) {
+            done(cached->streams, false, cached->header);
+            return;
+        }
+    }
+    auto &waiting = similarPending[key];
+    waiting.append(std::move(done));
+    if (waiting.size() > 1) return;
+    fetchSimilarLive(platform, candidate, [self = QPointer<Hub>(this), key](QJsonArray streams, bool failed, QJsonObject header) {
+        if (!self) return;
+        if (!failed) {
+            if (self->similarResults.size() >= 1024) {
+                const auto now = QDateTime::currentMSecsSinceEpoch();
+                for (auto it = self->similarResults.begin(); it != self->similarResults.end();) {
+                    if (it->expires <= now) it = self->similarResults.erase(it);
+                    else ++it;
+                }
+                if (self->similarResults.size() >= 1024) self->similarResults.erase(self->similarResults.begin());
+            }
+            self->similarResults[key] = {streams, header, QDateTime::currentMSecsSinceEpoch() + 30000};
+        }
+        const auto replies = self->similarPending.take(key);
+        for (const auto &reply : replies) reply(streams, failed, header);
+    });
+}
+
+void Hub::fetchSimilarLive(const QString &platform, const QString &candidate, SimilarReply completed) {
     if (platform == "twitch") {
-        const QJsonObject body{{"query", "query($login:String!){user(login:$login){login displayName stream{id title}}}"},
+        const QJsonObject body{{"query", "query($login:String!){user(login:$login){id login displayName profileImageURL(width:70) stream{id title}}}"},
                                {"variables", QJsonObject{{"login", candidate}}}};
         net->json(QUrl("https://gql.twitch.tv/gql"), [completed](QJsonObject data, QString error) {
             QJsonArray result;
@@ -3260,23 +3293,27 @@ void Hub::similarLive(const QString &platform, const QString &candidate, std::fu
             const auto stream = user["stream"].toObject();
             const auto login = twitchLogin("@" + str(user["login"]));
             if (error.isEmpty() && !stream.isEmpty() && !login.isEmpty())
-                result.append(QJsonObject{{"id", login}, {"title", stream["title"]}});
-            completed(result, !error.isEmpty() || !data["errors"].toArray().isEmpty());
+                result.append(QJsonObject{{"id", login}, {"title", stream["title"]}, {"channel_name", user["displayName"]}});
+            const QJsonObject header{{"channel", user["displayName"]}, {"channel_id", user["id"]},
+                                     {"avatar", user["profileImageURL"]}, {"live", !stream.isEmpty()},
+                                     {"title", stream["title"]}};
+            completed(result, !error.isEmpty() || !data["errors"].toArray().isEmpty(), login.isEmpty() ? QJsonObject() : header);
         }, "POST", body, {{"Client-ID", "kd1unb4b3q4t58fwlpcbzcbnm76a8fp"}, {"Origin", "https://www.twitch.tv"}});
     } else if (platform == "kick") {
         net->json(QUrl("https://kick.com/api/v2/channels/" + candidate), [completed, candidate](QJsonObject data, QString error) {
             QJsonArray result; const auto live = data["livestream"].toObject();
             if (error.isEmpty() && !live.isEmpty() && !kickLogin("kick:" + candidate).isEmpty())
                 result.append(QJsonObject{{"id", candidate}, {"title", live["session_title"]}});
-            completed(result, !error.isEmpty() && !error.startsWith("HTTP 404"));
-        });
-    } else if (platform == "youtube_channel") {
-        savedStreams({{"channel_id", candidate}}, [completed](QJsonObject data, QString error) {
-            completed(error.isEmpty() ? data["streams"].toArray() : QJsonArray(), !error.isEmpty() && !error.startsWith("HTTP 404"));
+            const auto user = data["user"].toObject();
+            const QJsonObject header{{"channel", user["username"]}, {"avatar", user["profile_pic"]},
+                                     {"live", !live.isEmpty()}, {"title", live["session_title"]},
+                                     {"viewers", live["viewer_count"]}, {"started_at", live["start_time"]}};
+            completed(result, !error.isEmpty() && !error.startsWith("HTTP 404"), data.isEmpty() ? QJsonObject() : header);
         });
     } else {
-        savedStreams({{"channel_id", "@" + candidate}}, [completed](QJsonObject data, QString error) {
-            completed(error.isEmpty() ? data["streams"].toArray() : QJsonArray(), !error.isEmpty() && !error.startsWith("HTTP 404"));
+        savedStreams({{"channel_id", platform == "youtube_channel" ? candidate : "@" + candidate}}, [completed](QJsonObject data, QString error) {
+            completed(error.isEmpty() ? data["streams"].toArray() : QJsonArray(),
+                      !error.isEmpty() && !error.startsWith("HTTP 404"), data["header"].toObject());
         });
     }
 }
@@ -3317,9 +3354,10 @@ void Hub::savedStreams(QJsonObject saved, JsonCallback done) {
     QUrl streamsUrl(base); streamsUrl.setPath(path + "/streams");
     QUrl liveUrl(base); liveUrl.setPath(path + "/live");
     const QMap<QByteArray, QByteArray> webHeaders{{"User-Agent", YouTubePageAgent}};
-    auto readLive = [this, liveUrl, done, webHeaders](QString expectedChannel, QString previousError = {}, QJsonArray streams = {}) {
-        net->bytes(liveUrl, [done, expectedChannel, previousError, streams](QByteArray raw, QString error) {
-            const auto player = embeddedJson(QString::fromUtf8(raw), "ytInitialPlayerResponse");
+    auto readLive = [this, liveUrl, done, webHeaders](QString expectedChannel, QString previousError = {}, QJsonArray streams = {}, QJsonObject header = {}) {
+        net->bytes(liveUrl, [done, expectedChannel, previousError, streams, header](QByteArray raw, QString error) mutable {
+            const auto html = QString::fromUtf8(raw);
+            const auto player = embeddedJson(html, "ytInitialPlayerResponse");
             const auto d = player["videoDetails"].toObject();
             const auto id = str(d["videoId"]), channel = str(d["channelId"]);
             static const QRegularExpression channelId("^UC[A-Za-z0-9_-]{22}$");
@@ -3329,9 +3367,15 @@ void Hub::savedStreams(QJsonObject saved, JsonCallback done) {
             if (live && !id.isEmpty() && videoId(id) == id && channelId.match(channel).hasMatch() &&
                 (expectedChannel.isEmpty() || channel == expectedChannel)) {
                 items.append(QJsonObject{{"id", id}, {"title", d["title"]}, {"channel_id", channel}, {"channel_name", d["author"]}});
+                QString problem;
+                const auto watch = metadata(html, id, &problem);
+                for (auto it = watch.begin(); it != watch.end(); ++it)
+                    if (!it->isNull() && (!it->isString() || !it->toString().isEmpty())) header[it.key()] = it.value();
             }
-            if (items.isEmpty() && !streams.isEmpty()) { done({{"streams", streams}}, {}); return; }
-            done({{"streams", items}}, items.isEmpty() && !previousError.isEmpty() ? previousError : error);
+            if (items.isEmpty() && !streams.isEmpty()) items = streams;
+            if (!header.isEmpty()) header["live"] = !items.isEmpty();
+            const auto problem = items.isEmpty() ? (previousError.isEmpty() ? error : previousError) : QString();
+            done({{"streams", items}, {"header", header}}, problem);
         }, "GET", {}, webHeaders, 16 * 1024 * 1024);
     };
     net->bytes(
@@ -3347,6 +3391,8 @@ void Hub::savedStreams(QJsonObject saved, JsonCallback done) {
             const auto metadata = at(initial, {"metadata", "channelMetadataRenderer"}).toObject();
             QString channel = str(metadata["externalId"]);
             if (channelId.match(value).hasMatch()) channel = value;
+            QJsonObject header{{"channel", metadata["title"]}, {"channel_id", channel},
+                               {"avatar", imageUrls(metadata["avatar"]).value(0)}};
             QJsonArray streams;
             QSet<QString> seen;
             walk(initial, [&](const QJsonObject &node) {
@@ -3373,10 +3419,12 @@ void Hub::savedStreams(QJsonObject saved, JsonCallback done) {
                 }
             });
             if (!streams.isEmpty() && channelId.match(channel).hasMatch()) {
-                done({{"streams", streams}}, {});
+                header["live"] = true;
+                header["title"] = streams[0].toObject()["title"];
+                done({{"streams", streams}, {"header", header}}, {});
                 return;
             }
-            readLive(channelId.match(channel).hasMatch() ? channel : QString(), {}, streams);
+            readLive(channelId.match(channel).hasMatch() ? channel : QString(), {}, streams, header);
         },
         "GET", {}, webHeaders, 16 * 1024 * 1024);
 }

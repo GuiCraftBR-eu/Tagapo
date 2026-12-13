@@ -9,6 +9,7 @@ const extension = browserMode ? globalThis.browser || globalThis.chrome : null;
 let alertIcons = {}, roleIcons = {}, browserReplay = false, hasRendered = false, mixedChat = false;
 let browserPort, browserConnected, nextRequest = 0, feedbackTimer;
 let hoverPaused = false, followOnLeave = false, heldReset = false, heldMessages = [];
+let dismissAssetTooltip = () => {};
 const pendingRequests = new Map();
 if (browserMode) {
   document.documentElement.classList.add('embedded-chat');
@@ -16,7 +17,7 @@ if (browserMode) {
   browserConnected = new Promise(resolve => {
     browserPort.onMessage.addListener(message => {
       if (message.type === 'open') { resolve(message.status === 200); return; }
-      if (message.type === 'pointer-out') { resumeBrowserLog(); return; }
+      if (message.type === 'pointer-out') { dismissAssetTooltip(); resumeBrowserLog(); return; }
       if (message.type === 'mixed-setup') { showMixedSetup(message); return; }
       if (message.type === 'mixed-ready') { $('mixed-setup').close(); return; }
       const pending = pendingRequests.get(message.request);
@@ -96,6 +97,14 @@ const pt = {
   'Public details unavailable':'Dados públicos indisponíveis', 'Loading public profile…':'Carregando perfil público…',
   'Created':'Criado em', 'Followers':'Seguidores', 'Subscribers':'Inscritos', 'Following since':'Seguindo desde',
   'Subscribed since':'Inscrito desde', 'Offline':'Offline', 'Sign in to YouTube':'Entrar no YouTube',
+  'Open YouTube chat':'Abrir chat do YouTube', 'YouTube chat input is unavailable.':'O campo de mensagem do YouTube está indisponível.',
+  'Stream title height':'Altura do título da transmissão', 'Badge':'Badge', 'Emote':'Emote',
+  'Filter emotes in this tab…':'Filtrar emotes nesta aba…', 'Emotes in ':'Emotes em ',
+  'Subs':'Inscritos', 'Global':'Globais', 'Emojis':'Emojis', 'Previous':'Anterior', 'Next':'Próxima',
+  'Refresh subscriber emotes':'Recarregar emotes de inscritos', 'Loading subscriber emotes…':'Carregando emotes de inscritos…',
+  'Subscriber emotes enabled for @':'Emotes de inscritos ativados para @',
+  'Connect Twitch and enable subscriber emotes in the desktop app.':'Conecte a Twitch e ative os emotes de inscritos no aplicativo.',
+  ' emotes · page ':' emotes · página ',
   'Open the desktop app and select Connect.':'Abra o aplicativo no computador e selecione Conectar.',
   'Open Browser extension setup in the desktop app and paste its pairing code here.':
     'Abra Configuração da extensão no aplicativo e cole aqui o código de pareamento.',
@@ -106,7 +115,10 @@ function t(text) { return language === 'pt-BR' ? (pt[text] || text) : text; }
 function translate() {
   document.documentElement.lang = language;
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
-  $('message').placeholder = t('Send a message…'); $('emote-search').placeholder = t('Search emotes');
+  $('message').placeholder = t('Send a message…');
+  $('emote-search').placeholder = t(browserMode ? 'Filter emotes in this tab…' : 'Search emotes');
+  $('emote-search').setAttribute('aria-label', $('emote-search').placeholder);
+  $('header-resize')?.setAttribute('aria-label', t('Stream title height'));
   $('channel').setAttribute('aria-label', t('Channel')); $('message').setAttribute('aria-label', t('Message'));
   $('show-emotes').setAttribute('aria-label', t('Choose emote'));
   $('chat-menu-button').setAttribute('aria-label', t('Chat actions'));
@@ -178,7 +190,8 @@ function content(parent, message, offset) {
     if (span.start < position || span.end <= span.start || span.end > message.text.length) continue;
     parent.append(document.createTextNode(message.text.slice(position, span.start)));
     if (span.kind === 'emote') {
-      const img = node('img', undefined, 'emote previewable'); img.src = span.url; img.alt = span.name; img.title = span.name;
+      const img = node('img', undefined, 'emote previewable'); img.src = span.url; img.alt = span.name;
+      if (!browserMode) img.title = span.name;
       img.loading = 'lazy'; img.tabIndex = 0; img.dataset.preview = 'emote'; parent.append(img);
     } else if (span.kind === 'link') {
       let destination;
@@ -279,7 +292,8 @@ function messageRow(m, inThread = false, stripe = false) {
       const url = (source?.platform === 'youtube' && role === 'verified' ? fallback : '') || badge.url || fallback;
       if (!url) continue;
       const img = node('img', undefined, 'badge previewable');
-      img.src = url; img.alt = badge.name || 'badge'; img.title = badge.name || 'badge'; img.loading = 'lazy';
+      img.src = url; img.alt = badge.name || t('Badge'); img.loading = 'lazy';
+      if (!browserMode) img.title = img.alt;
       img.tabIndex = 0; img.dataset.preview = 'badge'; body.append(img);
     }
     const name = node(m.seq ? 'button' : 'span', m.name + ': ', m.seq ? 'name user-link' : 'name');
@@ -361,7 +375,7 @@ function updateSources(next) {
     option.value = source.key; select.append(option);
   }
   if (old && !writable.some(source => source.key === old)) {
-    replySeq = 0; $('reply').hidden = true; $('picker').hidden = true;
+    replySeq = 0; $('reply').hidden = true; closeEmotePicker();
   }
   select.hidden = writable.length <= 1; $('send-form').hidden = writable.length === 0; selectChannel(old);
 }
@@ -601,6 +615,45 @@ function showPreview(img) {
   $('preview-status').textContent = '';
   if (!dialog.open) dialog.showModal();
 }
+function setupAssetHover() {
+  const tip = node('div', undefined, 'asset-tooltip');
+  const image = node('img'), title = node('div'), detail = node('div');
+  tip.setAttribute('role', 'tooltip');
+  tip.hidden = true;
+  tip.append(image, title, detail);
+  let active;
+  const hide = dismissAssetTooltip = () => { active = null; tip.hidden = true; };
+  function show(event) {
+    const target = event.target.closest?.('img[data-preview]');
+    if (!target) { hide(); return; }
+    if (target === active) return;
+    active = target;
+    const url = new URL(target.currentSrc || target.src, location.href);
+    const host = url.hostname;
+    const platform = target.closest('.row')?.classList;
+    const provider = /(^|\.)7tv\.(app|io)$/.test(host) ? '7TV' : host.endsWith('.betterttv.net') ? 'BTTV' :
+      host.endsWith('.frankerfacez.com') ? 'FFZ' : host.endsWith('.jtvnw.net') || platform?.contains('twitch') ? 'Twitch' :
+      /(^|\.)(ggpht\.com|youtube\.com|googleusercontent\.com)$/.test(host) || platform?.contains('youtube') ? 'YouTube' :
+      host.endsWith('.kick.com') || platform?.contains('kick') ? 'Kick' : '';
+    title.textContent = target.alt;
+    detail.textContent = [provider, t(target.dataset.preview === 'badge' ? 'Badge' : 'Emote')].filter(Boolean).join(' · ');
+    image.src = target.currentSrc || target.src;
+    image.alt = '';
+    (target.closest('dialog') || document.body).append(tip);
+    tip.hidden = false;
+    const rect = target.getBoundingClientRect(), height = tip.offsetHeight;
+    tip.style.left = Math.max(2, Math.min(rect.left, innerWidth - tip.offsetWidth - 2)) + 'px';
+    tip.style.top = Math.max(2, rect.bottom + height + 6 < innerHeight ? rect.bottom + 6 : rect.top - height - 6) + 'px';
+  }
+  document.addEventListener('pointerover', event => { if (event.pointerType === 'mouse') show(event); });
+  document.addEventListener('pointerout', event => { if (event.target === active) hide(); });
+  document.addEventListener('focusin', show);
+  document.addEventListener('focusout', event => { if (event.target === active) hide(); });
+  for (const event of ['scroll', 'pointerdown', 'close']) document.addEventListener(event, hide, true);
+  document.documentElement.addEventListener('pointerleave', hide);
+  window.addEventListener('blur', hide);
+  window.addEventListener('resize', hide);
+}
 document.addEventListener('click', event => {
   const img = event.target.closest?.('img[data-preview]');
   if (img) showPreview(img);
@@ -680,7 +733,7 @@ $('edit-form').addEventListener('submit', async event => {
   finally { $('edit-save').disabled = false; }
 });
 $('cancel-reply').addEventListener('click', () => { replySeq = 0; $('reply').hidden = true; });
-$('channel').addEventListener('change', () => { replySeq = 0; $('reply').hidden = true; $('picker').hidden = true; updateEditButton(); });
+$('channel').addEventListener('change', () => { replySeq = 0; $('reply').hidden = true; closeEmotePicker(); updateEditButton(); });
 $('send-form').addEventListener('submit', async event => {
   event.preventDefault(); const input = $('message'), text = input.value.trim();
   if (!text || !sources.length || input.disabled || (browserMode && !event.isTrusted)) return;
@@ -689,7 +742,7 @@ $('send-form').addEventListener('submit', async event => {
   catch (error) { notify(error.message); }
   finally { input.disabled = false; $('send').disabled = false; input.focus(); if (browserMode) updateCharacterCount(); }
 });
-function drawEmotes() {
+function drawPhoneEmotes() {
   const query = $('emote-search').value.toLowerCase(); $('emotes').replaceChildren();
   for (const item of catalog.filter(x => x.name.toLowerCase().includes(query)).slice(0, 200)) {
     const button = node('button', undefined); button.type = 'button'; button.title = item.name;
@@ -698,13 +751,117 @@ function drawEmotes() {
     $('emotes').append(button);
   }
 }
+const emoteControls = [...document.querySelectorAll('[data-emote-group]')];
+const emojiChoices = ['😀','😂','❤️','👍','👀','🔥','🎉','😭','💀','🙏','😎','🤔'].map(name => ({name}));
+const emotesPerPage = 200;
+let emoteGroup = 'channel', emotePage = 0, emoteResult = {}, emoteRequest = 0, emoteTimer;
+function closeEmotePicker() {
+  if (browserMode) $('picker').close();
+  else $('picker').hidden = true;
+}
+function drawBrowserEmotes() {
+  const query = $('emote-search').value.trim().toLocaleLowerCase();
+  const choices = (emoteResult.emotes || []).filter(item => item.name.toLocaleLowerCase().includes(query));
+  emotePage = Math.min(emotePage, Math.max(0, Math.ceil(choices.length / emotesPerPage) - 1));
+  const grid = $('emotes');
+  grid.replaceChildren();
+  for (const item of choices.slice(emotePage * emotesPerPage, (emotePage + 1) * emotesPerPage)) {
+    const button = node('button', undefined, 'emote-choice');
+    button.type = 'button'; button.title = item.name;
+    if (item.url) {
+      const image = node('img'); image.src = item.url; image.alt = ''; image.loading = 'lazy'; button.append(image);
+    }
+    button.append(node('span', item.name));
+    button.addEventListener('click', () => {
+      const field = $('message');
+      if (field.disabled || field.readOnly) return;
+      field.setRangeText(item.name + ' ', field.selectionStart, field.selectionEnd, 'end');
+      field.dispatchEvent(new Event('input'));
+    });
+    grid.append(button);
+  }
+  grid.scrollTop = 0;
+  $('emote-page').textContent = choices.length + t(' emotes · page ') + (emotePage + 1);
+  const previous = $('emote-previous'), next = $('emote-next');
+  previous.hidden = next.hidden = choices.length <= emotesPerPage;
+  previous.disabled = emotePage === 0; next.disabled = (emotePage + 1) * emotesPerPage >= choices.length;
+  const notice = $('emote-notice'), refresh = $('refresh-subs');
+  notice.textContent = emoteResult.error ? t(emoteResult.error) : emoteGroup !== 'subs' ? '' :
+    emoteResult.loading ? t('Loading subscriber emotes…') : emoteResult.account ?
+    t('Subscriber emotes enabled for @') + emoteResult.account : emoteResult.emotes?.length ? '' :
+    t('Connect Twitch and enable subscriber emotes in the desktop app.');
+  notice.hidden = !notice.textContent;
+  refresh.hidden = emoteGroup !== 'subs' || !emoteResult.account;
+  refresh.disabled = emoteResult.loading === true;
+}
+async function loadBrowserEmotes(refresh = false) {
+  clearTimeout(emoteTimer);
+  const serial = ++emoteRequest, channel = $('channel').value;
+  if (emoteGroup === 'emoji') {
+    emoteResult = {emotes:emojiChoices}; drawBrowserEmotes(); return;
+  }
+  try {
+    const query = new URLSearchParams({source:channel, group:emoteGroup});
+    if (refresh) query.set('refresh', '1');
+    const data = await request('/api/emotes?' + query);
+    if (!$('picker').open || serial !== emoteRequest) return;
+    emoteResult = {...data, emotes:(data.emotes || []).sort((a,b) => a.name.localeCompare(b.name, undefined, {sensitivity:'base'}))};
+    drawBrowserEmotes();
+    if (data.loading) emoteTimer = setTimeout(loadBrowserEmotes, 700);
+  } catch (error) {
+    if ($('picker').open && serial === emoteRequest) { emoteResult = {error:error.message}; drawBrowserEmotes(); }
+  }
+}
+function selectEmoteGroup(group) {
+  emoteGroup = group; emotePage = 0; emoteResult = {};
+  for (const tab of emoteControls) {
+    const selected = tab.dataset.emoteGroup === group;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+  }
+  drawBrowserEmotes(); loadBrowserEmotes();
+}
 $('show-emotes').addEventListener('click', async () => {
+  if (browserMode) {
+    const source = sources.find(item => item.key === $('channel').value);
+    if (!source || $('picker').open) return;
+    $('emote-heading').textContent = t('Emotes in ') + source.name;
+    emoteControls[0].disabled = source.platform !== 'twitch';
+    $('emote-search').value = '';
+    $('picker').showModal(); $('emote-search').focus();
+    selectEmoteGroup(source.subscriberEmotes ? 'subs' : 'channel');
+    return;
+  }
   $('picker').hidden = !$('picker').hidden; if ($('picker').hidden) return;
-  try { const data = await request('/api/emotes?source=' + encodeURIComponent($('channel').value)); catalog = data.emotes || []; drawEmotes(); }
+  try { const data = await request('/api/emotes?source=' + encodeURIComponent($('channel').value)); catalog = data.emotes || []; drawPhoneEmotes(); }
   catch (error) { notify(error.message); }
 });
-$('emote-search').addEventListener('input', drawEmotes);
-$('close-picker').addEventListener('click', () => { $('picker').hidden = true; });
+$('emote-search').addEventListener('input', () => {
+  if (browserMode) { emotePage = 0; drawBrowserEmotes(); }
+  else drawPhoneEmotes();
+});
+$('close-picker').addEventListener('click', closeEmotePicker);
+if (browserMode) {
+  for (const tab of emoteControls) {
+    tab.addEventListener('click', () => selectEmoteGroup(tab.dataset.emoteGroup));
+    tab.addEventListener('keydown', event => {
+      if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+      event.preventDefault();
+      const tabs = emoteControls.filter(item => !item.disabled), index = tabs.indexOf(tab);
+      const choice = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) :
+        tabs[(index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length];
+      selectEmoteGroup(choice.dataset.emoteGroup);
+      choice.focus();
+    });
+  }
+  $('emote-previous').addEventListener('click', () => { if (emotePage) --emotePage; drawBrowserEmotes(); });
+  $('emote-next').addEventListener('click', () => { ++emotePage; drawBrowserEmotes(); });
+  $('refresh-subs').addEventListener('click', () => loadBrowserEmotes(true));
+  $('picker').addEventListener('close', () => {
+    ++emoteRequest; clearTimeout(emoteTimer);
+    if (!$('send-form').hidden && !$('message').disabled) $('message').focus();
+  });
+}
 $('mod-cancel').addEventListener('click', () => $('mod-dialog').close());
 document.querySelectorAll('[data-mod]').forEach(button => button.addEventListener('click', async () => {
   const dialog = $('mod-dialog'), action = button.dataset.mod, source = dialog.dataset.source, seq = Number(dialog.dataset.seq);
@@ -901,6 +1058,51 @@ let appearance = Object.fromEntries(appearanceFields.map(([key,, defaultValue]) 
 let desktopAppearance = {}, localAppearance = {}, appearanceSignature = '';
 const titleRows = new Map();
 let highlightedProfiles = new Set();
+let headerLines = 1, offlineHeaders = [];
+
+function setHeaderLines(value, persist = false) {
+  const lines = Math.min(100, Math.max(1, Math.round(Number(value)) || 1));
+  if (headerLines !== lines) {
+    const follow = !hoverPaused && nearLatest();
+    headerLines = lines;
+    document.documentElement.style.setProperty('--header-lines', lines);
+    $('header-resize').setAttribute('aria-valuenow', String(lines));
+    if (follow) $('messages').scrollTop = $('messages').scrollHeight;
+  }
+  if (persist) extension.storage.local.set({browserHeaderLines:lines}).catch(() => {});
+}
+
+function setupHeaderResize() {
+  const handle = $('header-resize'), titles = $('stream-titles');
+  let drag;
+  for (const target of [handle, titles]) {
+    target.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || !titles.childElementCount) return;
+      const label = titles.querySelector('.stream-title > span:last-child');
+      const lineHeight = parseFloat(getComputedStyle(label).lineHeight) || 16;
+      const visible = Math.max(...[...titles.querySelectorAll('.stream-title > span:last-child')]
+        .map(row => Math.round(row.getBoundingClientRect().height / lineHeight)));
+      drag = {y:event.clientY, lines:Math.max(1, visible), lineHeight, id:event.pointerId, moved:false};
+      event.preventDefault(); target.setPointerCapture(event.pointerId);
+    });
+    target.addEventListener('pointermove', event => {
+      if (drag?.id !== event.pointerId || Math.abs(event.clientY - drag.y) < 3) return;
+      drag.moved = true;
+      setHeaderLines(drag.lines + Math.round((event.clientY - drag.y) / drag.lineHeight));
+    });
+    for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture']) target.addEventListener(eventName, event => {
+      if (drag?.id !== event.pointerId) return;
+      if (drag.moved) setHeaderLines(headerLines, true);
+      drag = null;
+    });
+  }
+  handle.addEventListener('dblclick', () => setHeaderLines(1, true));
+  handle.addEventListener('keydown', event => {
+    if (!['ArrowUp','ArrowDown','Home'].includes(event.key)) return;
+    event.preventDefault();
+    setHeaderLines(event.key === 'Home' ? 1 : headerLines + (event.key === 'ArrowUp' ? -1 : 1), true);
+  });
+}
 
 function browserMessageTime(message) {
   if (browserReplay || message.replay) return message.time || '';
@@ -973,7 +1175,7 @@ function browserHeader(source) {
       appearance.header_category && appearance.header_duration && appearance.header_title)
     return source.headerText || source.title || source.name;
   const stream = source.stream || {}, elapsed = Math.floor((Date.now() - Date.parse(stream.started)) / 1000);
-  let duration = stream.duration || '';
+  let duration = stream.live === false ? '' : stream.duration || '';
   if (!duration && elapsed >= 0 && stream.live !== false) {
     duration = [Math.floor(elapsed / 3600), Math.floor(elapsed / 60) % 60, elapsed % 60]
       .map(value => String(value).padStart(2, '0')).join(':');
@@ -985,13 +1187,14 @@ function browserHeader(source) {
 }
 
 function updateStreamTitles() {
-  const summary = $('stream-titles'), active = new Set(sources.map(source => source.key));
+  const displayed = [...sources, ...offlineHeaders];
+  const summary = $('stream-titles'), active = new Set(displayed.map(source => source.key));
   for (const [key, entry] of titleRows) {
     if (active.has(key)) continue;
     entry.row.remove();
     titleRows.delete(key);
   }
-  for (const [index, source] of sources.entries()) {
+  for (const [index, source] of displayed.entries()) {
     let entry = titleRows.get(source.key);
     const image = source.name + ' ' + (source.avatar || '');
     if (!entry) {
@@ -1015,10 +1218,13 @@ let pairingWarningShown = false;
 function updateBrowserChat(data) {
   browserReplay = data.replay === true;
   mixedChat = data.mixed === true;
+  offlineHeaders = data.offlineHeaders || [];
   $('mixed-chat').hidden = browserReplay || mixedChat;
   $('site-chat').hidden = !mixedChat;
   $('live-channels').hidden = !mixedChat;
-  $('website-sign-in').hidden = !sources.some(source => source.canSignIn);
+  $('youtube-sign-in').hidden = !sources.some(source => source.canSignIn);
+  $('open-youtube-chat').hidden = !sources.some(source => source.openWebsiteChat);
+  $('website-sign-in').hidden = $('youtube-sign-in').hidden && $('open-youtube-chat').hidden;
   updateAccountAvatar();
   desktopAppearance = data.appearance || {};
   applyBrowserAppearance();
@@ -1209,6 +1415,8 @@ if (browserMode) {
   $('disconnect').hidden = true;
   $('stream-titles').hidden = false;
   $('chat-actions').hidden = false;
+  setupHeaderResize();
+  setupAssetHover();
   $('chat-menu').prepend($('edit-channel'));
   $('chat-menu-button').addEventListener('click', () => {
     const open = $('chat-menu').hidden;
@@ -1260,7 +1468,9 @@ if (browserMode) {
       $('related-search').disabled = false;
     }
   });
-  $('website-chat').addEventListener('click', () => { closeChatMenu(); resumeBrowserLog(); browserPort.postMessage({type:'website-chat'}); });
+  for (const id of ['website-chat', 'open-youtube-chat']) $(id).addEventListener('click', () => {
+    closeChatMenu(); resumeBrowserLog(); browserPort.postMessage({type:'website-chat'});
+  });
   $('mixed-chat').addEventListener('click', () => { closeChatMenu(); browserPort.postMessage({type:'mixed-chat'}); });
   $('site-chat').addEventListener('click', () => { closeChatMenu(); browserPort.postMessage({type:'site-chat'}); });
   $('mixed-setup-close').addEventListener('click', () => $('mixed-setup').close());
@@ -1307,6 +1517,7 @@ if (browserMode) {
       localAppearance = changes.browserAppearance.newValue || {};
       applyBrowserAppearance(); updateStreamTitles();
     }
+    if (changes.browserHeaderLines) setHeaderLines(changes.browserHeaderLines.newValue);
     if (changes.browserHighlightedProfiles) updateProfileHighlights(changes.browserHighlightedProfiles.newValue);
   });
   setupCompletion();
@@ -1339,9 +1550,10 @@ if (browserMode) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('chat').hidden) { clearTimeout(timer); poll(); } });
 const params = new URLSearchParams(location.hash.slice(1)); const code = params.get('pair');
 if (!browserMode) history.replaceState(null, '', location.pathname);
-const storedAppearance = browserMode ? extension.storage.local.get(['browserAppearance','browserHighlightedProfiles'])
+const storedAppearance = browserMode ? extension.storage.local.get(['browserAppearance','browserHeaderLines','browserHighlightedProfiles'])
   .then(data => {
     localAppearance = data.browserAppearance || {};
+    setHeaderLines(data.browserHeaderLines);
     updateProfileHighlights(data.browserHighlightedProfiles);
     applyBrowserAppearance();
   }).catch(() => {}) : Promise.resolve();

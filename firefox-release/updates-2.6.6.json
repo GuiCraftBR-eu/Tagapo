@@ -1,0 +1,13 @@
+{
+  "addons": {
+    "vod-sync@yt-chatterino.local": {
+      "updates": [
+        {
+          "version": "2.6.6",
+          "update_link": "https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.6.6/YT-Chatterino-Firefox-2.6.6.xpi",
+          "update_hash": "sha256:eb1b6a7dfcec194f3456215f043c8bd8d90886e3b8a8b7baa325f0ac53dcf62b"
+        }
+      ]
+    }
+  }
+}

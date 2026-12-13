@@ -261,10 +261,12 @@ class Hub : public QObject {
     void profile(Source *source, Message message, JsonCallback done);
     void followSince(Source *source, QString userId, JsonCallback done);
     void savedStreams(QJsonObject saved, JsonCallback done);
-    void similarLive(const QString &platform, const QString &candidate, std::function<void(QJsonArray, bool)> done);
+    using SimilarReply = std::function<void(QJsonArray, bool, QJsonObject)>;
+    void similarLive(const QString &platform, const QString &candidate, SimilarReply done, bool refresh = false);
     void scanSimilarLive(QList<QPair<QString, QString>> requests, std::function<bool()> active,
                          std::function<void(QString, QString, QJsonArray, bool)> result,
-                         std::function<void()> finished, QHash<QString, QJsonArray> *cache = nullptr);
+                         std::function<void()> finished, QHash<QString, QJsonArray> *cache = nullptr,
+                         bool refresh = false);
     void youtubeChannelByName(QString name, JsonCallback done);
     void sound(bool live = false, bool force = false);
     void messageAlert(Source *source, const Message &message);
@@ -274,6 +276,15 @@ class Hub : public QObject {
     void liveChange(Source *source, bool live);
     void liveChange(QString login, QString name, bool live, bool opened);
     void liveChange(QString platform, QString login, QString name, bool live, bool opened);
+  private:
+    struct SimilarResult {
+        QJsonArray streams;
+        QJsonObject header;
+        qint64 expires = 0;
+    };
+    QHash<QString, SimilarResult> similarResults;
+    QHash<QString, QList<SimilarReply>> similarPending;
+    void fetchSimilarLive(const QString &platform, const QString &candidate, SimilarReply done);
   signals:
     void message(Source *source, yc::Message message);
     void sourceChanged(Source *source);
