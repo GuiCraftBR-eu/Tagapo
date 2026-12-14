@@ -18,7 +18,11 @@ BUSCA NO CHAT E RASCUNHOS
 Pressione Ctrl+F com o chat em foco. Na extensão, também dá para escolher Buscar mensagens
 no menu do chat. Digite o texto, o nome do emote ou o usuário. Enter avança, Shift+Enter
 volta e Esc fecha a busca. A extensão pesquisa as últimas 250 mensagens exibidas.
+Clique no funil ou digite os filtros antes do texto. Experimente
+from:ana on:twitch has:link ou on:youtube is:alert membro. Para a Kick, use on:kick.
 No chat misturado, cada canal mantém seu próprio rascunho e resposta enquanto o painel está aberto.
+Use as setas para cima e para baixo para rever mensagens enviadas e voltar ao rascunho.
+Quando a lista de sugestões está aberta, as setas percorrem a lista.
 
 ADICIONAR UM CHAT
 Pressione Ctrl+T (ou clique em +). Digite o canal ou cole o link. No YouTube, use o identificador do link: por exemplo, LofiGirl para youtube.com/@LofiGirl. O @ é opcional para abrir e salvar canais.

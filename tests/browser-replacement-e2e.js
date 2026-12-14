@@ -23,7 +23,7 @@ const kick = 'https://kick.com/creator';
 const youtubeLogin = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=' + encodeURIComponent(youtube);
 const ownerAvatar = 'https://yt3.ggpht.com/ytchat-owner-fixture.png';
 const accountAvatar = 'https://yt3.ggpht.com/ytchat-account-fixture.png';
-let youtubeSignedIn = false;
+let youtubeSignedIn = false, crowdedChat = false;
 const replayUrls = [
   'https://www.twitch.tv/videos/12345',
   'https://www.youtube.com/watch?v=VODabcdefgh',
@@ -75,7 +75,12 @@ server.on('upgrade', (req, socket, head) => {
         sources:frame.linked ? [linked] : [],
         matches:frame.linked ? [] : [{...linked, key:linked.creator}],
         linked:['twitch:creator', offline.creator, ...(frame.linked ? [linked.creator] : [])],
-        channelHeaders:[offline], subscriberEmotes:true,
+        channelHeaders:[offline, ...Array.from({length:crowdedChat ? 11 : 0}, (_, i) => ({
+          ...offline, creator:'kick:more' + i, key:'kick:more' + i, name:'More ' + i
+        }))], subscriberEmotes:true,
+        panels:Array.from({length:crowdedChat ? 8 : 0}, (_, i) => ({
+          kind:'pin', source:linked.key, text:'Pinned update ' + i
+        })),
         anchor:'twitch:creator', live:true, ready:true, searching:false,
         messages:reset && frame.linked ? [{seq:1, source:linked.key, name:'Linked viewer', text:'Linked message'}] : [],
         reset, after:frame.linked ? 1 : 0, revision
@@ -219,6 +224,8 @@ async function typeAndSend(frame, text) {
     await disabledChat.locator('yt-live-chat-item-list-renderer').evaluate(log => log.remove());
     await websiteSwitch.waitFor({state:'detached'});
     let chat = await replace(page, twitch, 'Live message');
+    assert.notEqual(await chat.locator('#messages .name').first().evaluate(el => getComputedStyle(el).color),
+      'rgb(0, 0, 0)', 'A black website username must remain readable in dark chat.');
     assert.equal(context.pages().length, 2, 'The site button must work without opening pairing setup.');
     assert.equal(await worker.evaluate(() => desktop.ready), false);
     const titleText = chat.locator('.stream-title > span:last-child');
@@ -290,10 +297,26 @@ async function typeAndSend(frame, text) {
       row.replace('original','extra').replace('Live message','Added during search').replace('<img src=', '<button><img class="chat-line__message--emote" src=').replace('</span><button type="button"', '</button></span><button type="button"')), twitchRow);
     await chat.locator('#find-count').getByText('2/3').waitFor();
     assert.match(await chat.locator('.find-current').textContent(), /While paused/);
+    await find.fill('from:@Viewer on:TWITCH while paused');
+    assert.equal(await chat.locator('#find-count').textContent(), '1/1');
+    await chat.getByRole('button', {name:'Search filters'}).click();
+    await chat.locator('[data-filter="on:youtube"]').click();
+    assert.equal(await chat.locator('#find-count').textContent(), '0/0');
+    await chat.locator('[data-filter="on:youtube"]').click();
+    assert.equal(await chat.locator('#find-count').textContent(), '1/1');
+    await chat.locator('[data-filter="from:"]').click();
+    assert.equal(await find.inputValue(), 'while paused');
+    await chat.locator('[data-filter="from:"]').click();
+    await find.pressSequentially('viewer');
+    assert.equal(await find.inputValue(), 'from:viewer while paused');
+    assert.equal(await chat.locator('#find-count').textContent(), '1/1');
+    await find.fill('from:view');
+    assert.equal(await chat.locator('#find-count').textContent(), '0/0');
     await find.fill('no matching text');
     assert.equal(await chat.locator('#find-count').textContent(), '0/0');
     await find.press('Escape');
     assert.equal(await chat.locator('#chat-find').isVisible(), false);
+    assert.equal(await chat.locator('#find-options').isVisible(), false);
     assert.equal(await chat.locator('.find-hit').count(), 0);
     await chat.locator('.row').filter({hasText:'Live message'}).click({button:'right'});
     await chat.locator('#reply-text').waitFor();
@@ -331,6 +354,32 @@ async function typeAndSend(frame, text) {
     assert.equal(await page.locator('.web-editor').innerText(), 'Website draft');
     assert.equal(await page.locator('body').getAttribute('data-sent-count'), '1');
     await page.locator('.web-editor').evaluate(el => { el.textContent = ''; });
+
+    // A virtualized site can reuse a visible row for another author before the next poll.
+    await chat.locator('#messages .row').filter({hasText:'Added during search'}).click({button:'right'});
+    await page.locator('#log [data-message-id="extra"]').evaluate(row => {
+      row.dataset.messageId = 'replacement';
+      row.querySelector('[data-a-user]').dataset.aUser = 'other';
+    });
+    await typeAndSend(chat, 'Stale reply must stay a draft');
+    assert.equal(await page.locator('body').getAttribute('data-sent-count'), '1');
+    assert.equal(await chat.locator('#message').inputValue(), 'Stale reply must stay a draft');
+    await chat.locator('#cancel-reply').click();
+    const composer = chat.locator('#message');
+    await composer.focus();
+    await composer.evaluate(el => el.setSelectionRange(2, 9));
+    await composer.press('ArrowUp');
+    assert.equal(await composer.inputValue(), 'Twitch fixture reply');
+    await composer.press('ArrowDown');
+    assert.equal(await composer.inputValue(), 'Stale reply must stay a draft');
+    assert.deepEqual(await composer.evaluate(el => [el.selectionStart, el.selectionEnd]), [2, 9]);
+    await composer.clear();
+    await page.locator('.web-editor').evaluate(el => el.setAttribute('aria-disabled','true'));
+    await chat.locator('#send-form').waitFor({state:'hidden'});
+    await page.locator('.web-editor').evaluate(el => el.removeAttribute('aria-disabled'));
+    await chat.locator('#send-form').waitFor();
+    await chat.locator('#messages .row').filter({hasText:'Live message'}).click({button:'right'});
+    await chat.locator('#cancel-reply').click();
 
     const session = await page.locator(label).getAttribute('src');
     await chatMenu(chat, 'Website chat');
@@ -447,8 +496,14 @@ async function typeAndSend(frame, text) {
     await chat.getByRole('button', {name:'Search again'}).click();
     await chat.getByRole('button', {name:'Link', exact:true}).click();
     await chat.locator('#related-close').click();
+    // Closing the dialog can place the pointer over the log and pause incoming rows.
+    await chat.locator('#chat-menu-button').hover();
+    await chat.locator('#paused').waitFor({state:'hidden'});
     await chat.getByText('Linked message', {exact:false}).waitFor();
     const linkedIcon = chat.locator('#messages .row').filter({hasText:'Linked message'}).locator('[data-channel-icon]');
+    // Scrolling dismisses previews. Finish the automatic scroll before exercising keyboard focus.
+    await linkedIcon.scrollIntoViewIfNeeded();
+    await linkedIcon.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await linkedIcon.focus();
     await chat.getByRole('tooltip').filter({hasText:'YouTube · Channel'}).getByText(linked.name, {exact:true}).waitFor();
     const anchorKey = await chat.locator('#channel').inputValue();
@@ -475,6 +530,12 @@ async function typeAndSend(frame, text) {
     await page.locator('#log a').first().evaluate(el => { el.href = 'https://example.org/complete'; });
     await chat.locator('#chat-menu-button').hover();
     await anchorRow.locator('a[href="https://example.org/complete"]').waitFor();
+    await chat.locator('#message').press('Control+f');
+    await chat.locator('#find-text').fill('has:link on:twitch');
+    assert.equal(await chat.locator('#find-count').textContent(), '1/1');
+    await chat.locator('#find-text').fill('on:youtube linked message');
+    assert.equal(await chat.locator('#find-count').textContent(), '1/1');
+    await chat.locator('#find-text').press('Escape');
     assert.equal(await anchorRow.getAttribute('data-seq'), anchorId);
     assert.equal(await chat.locator('#messages .row').last().getAttribute('data-seq'), linkedId);
     await chat.locator('#channel').selectOption(anchorKey);
@@ -495,11 +556,35 @@ async function typeAndSend(frame, text) {
     await chat.locator('#channel').selectOption(linked.key);
     await chat.locator('#message:enabled').waitFor();
     assert.equal(await chat.locator('#message').inputValue(), '');
+    await chat.locator('#message').fill('Unsent YT text');
+    await chat.locator('#message').press('ArrowUp');
+    assert.equal(await chat.locator('#message').inputValue(), 'Mixed destination uses its own website');
+    await chat.locator('#channel').selectOption(anchorKey);
+    await chat.locator('#message').press('ArrowUp');
+    assert.equal(await chat.locator('#message').inputValue(), 'Draft in Twitch');
+    await chat.locator('#channel').selectOption(linked.key);
+    await chat.locator('#message').press('ArrowDown');
+    assert.equal(await chat.locator('#message').inputValue(), 'Unsent YT text');
     await chat.locator('#channel').selectOption(anchorKey);
     assert.equal(await chat.locator('#message').inputValue(), 'Draft in Twitch');
     assert.equal(await chat.locator('#reply').isVisible(), true);
     assert.equal(calls.filter(call => call.path === '/api/discover').length, 2);
     assert(!calls.some(call => call.path === '/api/send'));
+    // Small side panels must still show messages below a large channel roster and many pins.
+    crowdedChat = true;
+    await page.locator('.site-chat').evaluate(el => { el.style.height = '400px'; });
+    await chat.locator('#chat-menu-button').hover();
+    await chat.locator('.stream-title').nth(12).waitFor({state:'attached'});
+    await chat.locator('#message').press('Control+f');
+    await chat.locator('#find-filter').click();
+    await chat.locator('#find-text').fill('on:twitch');
+    assert(await chat.locator('#messages').evaluate(el => el.clientHeight >= 120));
+    assert(await chat.locator('#stream-titles').evaluate(el => el.scrollHeight > el.clientHeight));
+    assert(await chat.locator('#engagements').evaluate(el => el.scrollHeight > el.clientHeight));
+    assert(await chat.locator('#send-form').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight + 1));
+    await chat.locator('#find-close').click({timeout:3000});
+    crowdedChat = false;
+    await page.locator('.site-chat').evaluate(el => { el.style.height = ''; });
     const mixed = await page.locator(label).getAttribute('src');
     await chatMenu(chat, 'This site only');
     await page.waitForFunction(previous => {

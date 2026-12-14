@@ -20,7 +20,7 @@ O aplicativo tem interface em português do Brasil e inglês. Se quiser trocar o
 
 ## Baixar e instalar
 
-| Onde usar | [Versão 2.7.0][release] | Como instalar |
+| Onde usar | [Versão 2.7.1][release] | Como instalar |
 | --- | --- | --- |
 | Windows 11 · 64 bits | [Aplicativo portátil][windows] | Extraia o ZIP inteiro. Abra `YT-Chatterino.exe` sem movê-lo da pasta. |
 | Linux · x86_64 | [Instalador Flatpak][installer] | Instale Flatpak e Python 3. Na pasta do download, execute `python3 YT-Chatterino-Flatpak-Install.py --app`. |
@@ -49,7 +49,7 @@ Ao migrar da versão nativa, o instalador preserva o perfil original e copia as 
 2. Escolha **Abas separadas**, **Lado a lado**, **Um acima do outro** ou **Chat misturado**. Se aparecerem sugestões de canais ao vivo com nomes parecidos, confira se pertencem ao mesmo criador antes de juntá-los.
 3. Para enviar mensagens pelo aplicativo, conecte sua conta em **Configurações → Contas**. No chat misturado, confira o canal selecionado ao lado da caixa de mensagem antes de pressionar `Enter`.
 
-> **Cada canal tem seu próprio rascunho.** Comece uma resposta na Twitch, mude para o YouTube e volte à Twitch. O texto, o cursor e a resposta estarão onde você os deixou. Os rascunhos duram enquanto o painel estiver aberto. O aplicativo também separa o histórico de envio por canal.
+> **Cada canal tem seu próprio rascunho.** Comece uma resposta na Twitch, mude para o YouTube e volte à Twitch. O texto, o cursor e a resposta estarão onde você os deixou. O aplicativo e a extensão mantêm os rascunhos e o histórico de envio de cada canal enquanto o painel estiver aberto.
 
 ### No dia a dia
 
@@ -97,6 +97,7 @@ Abra o OBS e ative **Painéis → YT-Chatterino**. Conecte as contas em **Config
 | `Enter` / `Shift+Enter` | Avançar ou voltar nos resultados com a busca em foco |
 | `Esc` | Fechar a busca |
 | `Tab` | Completar emotes ou menções |
+| `↑` / `↓` | Rever mensagens enviadas no canal selecionado e voltar ao rascunho. Se houver sugestões abertas, as setas percorrem a lista |
 
 | Apenas no aplicativo | Ação |
 | --- | --- |
@@ -106,6 +107,8 @@ Abra o OBS e ative **Painéis → YT-Chatterino**. Conecte as contas em **Config
 | `F5` / `Ctrl+F5` | Recarregar os emotes ou reconectar os canais do painel |
 
 No navegador, a opção **Buscar mensagens** pesquisa as últimas 250 mensagens exibidas, inclusive em replays. No aplicativo, a busca usa o histórico mantido no painel.
+
+Clique no **funil** ao lado da busca ou digite os filtros antes do texto. Para achar um link que a Ana mandou na Twitch, use `from:ana on:twitch has:link`. Para procurar alertas com a palavra “membro” no YouTube, use `on:youtube is:alert membro`. O filtro `from:` aceita o nome de usuário inteiro, com ou sem `@`. As plataformas disponíveis são `on:twitch`, `on:youtube` e `on:kick`.
 
 ## Dúvidas frequentes
 
@@ -134,12 +137,12 @@ O histórico recente da Twitch depende de um serviço externo. A leitura da Kick
 O YT-Chatterino é um projeto independente inspirado no Chatterino. Não tem vínculo oficial com o YouTube, o Google, a Twitch, a Amazon, a Kick ou a equipe do Chatterino. As marcas e os conteúdos de terceiros pertencem aos respectivos titulares.
 
 [latest]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/latest
-[release]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/tag/v2.7.0
-[windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Windows11-2.7.0.zip
-[installer]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Flatpak-Install.py
-[flatpak]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Linux-2.7.0.flatpak
-[firefox]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Firefox-2.7.0.xpi
-[source]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Cpp-Source-2.7.0.zip
-[obs-windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-OBS-Windows-2.7.0.zip
+[release]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/tag/v2.7.1
+[windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.1/YT-Chatterino-Windows11-2.7.1.zip
+[installer]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.1/YT-Chatterino-Flatpak-Install.py
+[flatpak]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.1/YT-Chatterino-Linux-2.7.1.flatpak
+[firefox]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.1/YT-Chatterino-Firefox-2.7.1.xpi
+[source]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.1/YT-Chatterino-Cpp-Source-2.7.1.zip
+[obs-windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.1/YT-Chatterino-OBS-Windows-2.7.1.zip
 [issues]: https://github.com/GuiCraftBR-eu/YT-Chatterino/issues
 [releases]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases

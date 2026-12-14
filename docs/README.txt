@@ -18,7 +18,11 @@ Focus a chat and press Ctrl+F. In browser chat you can also choose Search messag
 from the chat menu. Type text, an emote code or a username. Enter goes to the next
 result, Shift+Enter goes back and Esc closes the search field. Browser chat searches
 the last 250 displayed messages.
+Use the funnel to filter results or type filters before the text. Try
+from:ana on:twitch has:link or on:youtube is:alert member. Kick uses on:kick.
 In mixed chat each channel keeps its own draft and reply while the pane is open.
+Up and Down recall sent messages and return to your draft. If suggestions are open,
+the arrow keys move through them first.
 
 ADD A CHAT
 Press Ctrl+T (or click +). Enter a channel or link. For YouTube, use the handle from its URL: for example, LofiGirl for youtube.com/@LofiGirl. The @ is optional when opening and saving channels.

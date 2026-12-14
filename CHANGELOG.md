@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.7.1
+
+- Filter chat searches by author, platform, links, and alerts on desktop and in the extension.
+- Recall sent messages per channel in the extension and recover the original draft after switching desktop channels.
+- Prevent replies to recycled website rows and refresh reply controls when chat becomes writable again.
+- Keep browser chat readable when a creator has many streams or the website uses a light theme.
+
 ## 2.5.14
 
 - Keep public YouTube chat sessions separate from account cookies, and prefer original viewer text in the official API fallback.

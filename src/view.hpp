@@ -41,7 +41,8 @@ class ChatView : public QAbstractScrollArea {
     QHash<QString, bool> moderationSources;
     bool hoverInside = false, previewHolding = false, hoverSuspended = false, hoverResumeFollow = false;
     int messageCap = 2000;
-    QString query;
+    QString query, searchPhrase;
+    QMap<QString, QString> searchFilters;
     QList<qint64> searchMatches;
     int searchIndex = -1;
     QPushButton *latest;
@@ -135,10 +136,12 @@ class Composer : public QLineEdit {
     QStringList candidates;
     QHash<QString, CandidateVisual> candidateVisuals;
     QStringList completions;
-    QString completionHead, completionTail, completionValue, historyDraft;
+    QString completionHead, completionTail, completionValue;
     QStringList sentHistory;
-    int historyIndex = -1;
-    bool applyingHistory = false;
+    struct Recall {
+        int index = -1, cursor = 0, anchor = 0;
+        QString draft;
+    } recall;
     int completionIndex = -1;
     QListWidget *suggestionPopup = nullptr;
     Images *images;
@@ -207,6 +210,8 @@ class Pane : public QWidget {
         int cursor = 0;
         Message reply;
         QStringList history;
+        Composer::Recall recall;
+        int anchor = 0;
     };
     QHash<QString, Draft> drafts;
     QHash<QString, quint64> pendingSends;

@@ -49,11 +49,20 @@
     <section id="engagements" class="engagements" aria-label="Stream activity" hidden></section>
     <div id="chat-feedback" role="status" hidden></div>
     <div id="chat-find" role="search" hidden>
+      <button type="button" id="find-filter" aria-label="Search filters" aria-controls="find-options" aria-expanded="false"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 3h14L10 9v4l-4 1V9Z"/></svg></button>
       <input id="find-text" type="search" maxlength="160" autocomplete="off" placeholder="Search messages" aria-label="Search messages">
       <span id="find-count" role="status"></span>
       <button type="button" id="find-previous" aria-label="Previous match" disabled>↑</button>
       <button type="button" id="find-next" aria-label="Next match" disabled>↓</button>
       <button type="button" id="find-close" aria-label="Close search">×</button>
+    </div>
+    <div id="find-options" hidden>
+      <button type="button" data-filter="from:" data-i18n="From user…">From user…</button>
+      <button type="button" data-filter="on:twitch">Twitch</button>
+      <button type="button" data-filter="on:youtube">YouTube</button>
+      <button type="button" data-filter="on:kick">Kick</button>
+      <button type="button" data-filter="has:link" data-i18n="Links">Links</button>
+      <button type="button" data-filter="is:alert" data-i18n="Alerts">Alerts</button>
     </div>
     <div class="log-shell">
       <div id="messages" class="messages" aria-live="off"></div>

@@ -63,7 +63,7 @@
   function twitchFragments(element) {
     return [...element.querySelectorAll(twitchParts)].filter(node => !node.parentElement?.closest(twitchParts));
   }
-  let busy = false, nextElementId = 0;
+  let busy = false, nextElementId = 0, previousReadOnly;
   const messages = new Map(), ids = new Map(), elementIds = new WeakMap(), emotes = new Map();
   const publicProfiles = new Map();
 
@@ -147,6 +147,19 @@
     return '';
   }
 
+  // The native site may use a light theme. Preserve bright name colors and
+  // lift dark ones so they stay legible on the replacement's black background.
+  function authorColor(author) {
+    const color = getComputedStyle(author).color;
+    const rgb = color.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    if (!rgb) return color;
+    const channels = rgb.slice(1).map(Number);
+    const [r,g,b] = channels.map(value => Math.pow((value / 255 + 0.055) / 1.055, 2.4));
+    if (0.2126*r + 0.7152*g + 0.0722*b < 0.20)
+      return 'rgb(' + channels.map(value => Math.round(140 + 115 * value / 255)).join(',') + ')';
+    return 'rgb(' + channels.join(',') + ')';
+  }
+
   function message(element) {
     const author = element.querySelector(authorSelector);
     if (!author) return null;
@@ -178,7 +191,7 @@
       /bits|cheer/.test(marker) ? 'bits' : /subscri|inscrev|inscri|membro|membership/.test(marker) ? 'subscription' : 'money';
     const uid = (author.dataset.userId || element.dataset.userId || element.getAttribute('author-external-channel-id') || '').slice(0, 100);
     return {...body, name, login, uid, badges, time, stamp, alert, alertKind, special:alert ? 'alert' : '', deleted,
-      color:getComputedStyle(author).color, profileUrl:profileUrl(author, login),
+      color:authorColor(author), profileUrl:profileUrl(author, login),
       avatar:imageUrl(element.querySelector('#author-photo img, img[data-testid="user-avatar"]'))};
   }
 
@@ -187,6 +200,17 @@
     ids.clear();
     revision++;
     dirty = true;
+  }
+
+  // Virtualized chats recycle DOM nodes. A retained message can still be read
+  // after scrolling, but must never operate on the node's new occupant.
+  const rowId = element => element.dataset.messageId || element.id || element.dataset.index;
+  function currentRow(row) {
+    if (!row?.element.isConnected || !root?.contains(row.element) || row.value.deleted ||
+        (rowId(row.element) || elementIds.get(row.element)) !== row.id) return false;
+    const live = message(row.element);
+    return live && !live.deleted && live.login === row.value.login && live.text === row.value.text &&
+      (!row.value.uid || live.uid === row.value.uid);
   }
 
   function collect(info) {
@@ -209,7 +233,8 @@
           }
         });
         observer.observe(root, {childList:true, subtree:true, characterData:true, attributes:true,
-          attributeFilter:['src','srcset','alt','href','title','class','hidden','is-deleted','data-index','data-message-id','id']});
+          attributeFilter:['src','srcset','alt','href','title','class','hidden','is-deleted','data-index','data-message-id',
+            'data-a-user','data-user','data-user-id','author-external-channel-id','id']});
       }
     }
     if (!root || !dirty) return;
@@ -217,11 +242,10 @@
     const replayIds = info.replay ? new Set() : null;
     for (const element of [...root.querySelectorAll(rowSelector)].slice(-250)) {
       if (element.parentElement?.closest(rowSelector)) continue;
-      const id = element.dataset.messageId || element.id || element.dataset.index ||
-        (elementIds.get(element) ?? ('row-' + ++nextElementId));
+      const id = rowId(element) || (elementIds.get(element) ?? ('row-' + ++nextElementId));
       elementIds.set(element, id);
       replayIds?.add(id);
-      const old = messages.get(ids.get(id));
+      let old = messages.get(ids.get(id));
       // An active log can have hundreds of rows. Only parse nodes touched since the last poll.
       if (old?.element === element && !changedRows.has(element)) continue;
       changedRows.delete(element);
@@ -229,6 +253,12 @@
       if (!record) {
         if (old) { messages.delete(old.value.seq); ids.delete(id); revision++; }
         continue;
+      }
+      if (old && (old.value.login !== record.login ||
+          (old.value.uid && record.uid && old.value.uid !== record.uid))) {
+        messages.delete(old.value.seq);
+        old = null;
+        revision++;
       }
       const number = old?.value.seq || ++seq;
       const value = {...record, time:record.time || old?.value.time || (info.replay ? '' : stamp()), source:info.key, seq:number};
@@ -322,7 +352,7 @@
   async function websitePublicProfile(row) {
     const {value:user, element} = row;
     if (platform === 'youtube') return youtubePublicProfile(user);
-    if (platform !== 'twitch' || !element.isConnected) return {};
+    if (platform !== 'twitch' || !currentRow(row)) return {};
     const select = '[data-a-target="chat-user-card"]';
     const author = element.querySelector(authorSelector);
     if (!author || author.closest('a[href]')) return {};
@@ -369,7 +399,10 @@
   }
 
   function chatEditor() {
-    if (platform !== 'youtube') return unique(editorSelector);
+    if (platform !== 'youtube') {
+      const editor = unique(editorSelector);
+      return editor && !editor.closest('[disabled], [readonly], [aria-disabled="true"]') ? editor : null;
+    }
     const editable = [...document.querySelectorAll(editorSelector)].filter(element =>
       visible(element) && !element.closest('[disabled], [aria-disabled="true"]') &&
       (element.matches('textarea:not([readonly])') ||
@@ -397,13 +430,14 @@
       return reply(409, 'The website chat box has a draft.');
     let row = body.seq ? messages.get(body.seq) : null;
     if (body.reply) {
-      const matches = [...messages.values()].filter(entry => entry.element.isConnected &&
+      const matches = [...messages.values()].filter(entry =>
         entry.value.login.toLowerCase() === String(body.reply.login || '').toLowerCase() &&
-        entry.value.text.trim() === body.reply.text?.trim());
+        entry.value.text.trim() === body.reply.text?.trim() && currentRow(entry));
       row = matches.length === 1 ? matches[0] : null;
     }
-    const target = row?.element.isConnected && row.element.querySelector(replySelector);
-    if ((body.seq || body.reply) && !target) return reply(409, 'The original message is no longer available for replies.');
+    const target = currentRow(row) && row.element.querySelector(replySelector);
+    if ((body.seq || body.reply) && (!target || target.disabled || target.getAttribute('aria-disabled') === 'true'))
+      return reply(409, 'The original message is no longer available for replies.');
     busy = true;
     try {
       if (!matchesChannel(info.url, false)) return reply(409, 'Invalid channel.');
@@ -414,10 +448,12 @@
       if (platform === 'kick' && active.dataset.lexicalEditor)
         active.dispatchEvent(new InputEvent('beforeinput', {bubbles:true, cancelable:true, inputType:'insertText', data:content}));
       await delay(30);
+      if (document.activeElement !== active || chatEditor() !== active || !matchesChannel(info.url, false))
+        return reply(409, 'Check the website chat before trying again.');
       if (!composeValue(active)) document.execCommand('insertText', false, content);
       await delay(75);
       const button = unique(sendSelector);
-      if (!matchesChannel(info.url, false) || composeValue(active) !== content || !button ||
+      if (!matchesChannel(info.url, false) || chatEditor() !== active || composeValue(active) !== content || !button ||
           button.disabled || button.getAttribute('aria-disabled') === 'true') {
         if (platform === 'youtube' && active.isConnected && matchesChannel(info.url, false) &&
             document.activeElement === active && composeValue(active) === content)
@@ -427,7 +463,8 @@
       button.click();
       for (let attempt = 0; attempt < 12; attempt++) {
         await delay(125);
-        if (!active.isConnected || !composeValue(active)) return ok({ok:true});
+        if (!active.isConnected || !matchesChannel(info.url, false)) break;
+        if (!composeValue(active)) return ok({ok:true});
       }
       return reply(409, 'Check the website chat before trying again.');
     } finally {
@@ -441,8 +478,11 @@
     collect(info);
     if (action === 'state') {
       const cursor = Number(info.after) || 0;
-      const reset = revision !== Number(info.revision) || cursor > seq;
       const readOnly = replay || !chatEditor();
+      // Existing rows also need their reply actions rebuilt on sign-in/out.
+      if (previousReadOnly !== undefined && previousReadOnly !== readOnly) revision++;
+      previousReadOnly = readOnly;
+      const reset = revision !== Number(info.revision) || cursor > seq;
       return ok({ready:!!root, reset, revision, logId, after:seq, readOnly,
         restriction:!replay && readOnly && platform === 'youtube' ? youtubeRestriction() : '',
         messages:[...messages.values()].filter(row => reset || row.value.seq > cursor).map(row => row.value),

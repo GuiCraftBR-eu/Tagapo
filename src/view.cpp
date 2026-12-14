@@ -905,9 +905,9 @@ QSharedPointer<QTextDocument> ChatView::document(int row) {
     insertText(body.mid(offset), offset);
     const auto reason = deletionReasonText(m, *hub->cfg);
     if (!reason.isEmpty()) cursor.insertText(" · " + reason, normalFormat);
-    if (!query.isEmpty()) {
+    if (!searchPhrase.isEmpty() && (searchFilters.isEmpty() || matchesSearch(m))) {
         QTextCursor found(doc.data());
-        while (!(found = doc->find(query, found)).isNull()) {
+        while (!(found = doc->find(searchPhrase, found)).isNull()) {
             auto sf = found.charFormat();
             sf.setBackground(QColor("#806500"));
             sf.setForeground(Qt::white);
@@ -1640,8 +1640,41 @@ void ChatView::jumpRow(int row) {
     viewport()->update();
 }
 
+// Consume only recognized leading filters, leaving ordinary phrase searches intact.
+static QMap<QString, QString> parseSearchFilters(QString &phrase) {
+    static const QRegularExpression filter(
+        R"(^(from:@?[^@\s]\S*|on:(?:twitch|youtube|kick)|has:link|is:alert)(?:\s+|$))",
+        QRegularExpression::CaseInsensitiveOption);
+    QMap<QString, QString> result;
+    while (!phrase.isEmpty()) {
+        const auto match = filter.match(phrase);
+        if (!match.hasMatch()) break;
+        const auto token = match.captured(1);
+        result.insert(token.section(':', 0, 0).toLower(), token);
+        phrase.remove(0, match.capturedLength());
+    }
+    return result;
+}
+
 bool ChatView::matchesSearch(const Message &m) const {
-    auto contains = [this](const QString &value) { return value.contains(query, Qt::CaseInsensitive); };
+    if (!searchFilters.isEmpty()) {
+        if (searchFilters.contains("from")) {
+            const auto author = stripAt(searchFilters.value("from").mid(5));
+            if (stripAt(m.login).compare(author, Qt::CaseInsensitive) != 0 &&
+                stripAt(m.name).compare(author, Qt::CaseInsensitive) != 0) return false;
+        }
+        if (searchFilters.contains("on")) {
+            const auto source = hub->sources.value(m.source);
+            if (!source || source->platform.compare(searchFilters.value("on").mid(3), Qt::CaseInsensitive) != 0)
+                return false;
+        }
+        if (searchFilters.contains("is") &&
+            (m.system || (m.special != "alert" && m.special != "member" && m.special != "super"))) return false;
+        if (searchFilters.contains("has") && ((m.deleted && !hub->cfg->data["show_deleted_messages"].toBool()) ||
+            linkSpansFor(m.text, m.links).isEmpty())) return false;
+    }
+    if (searchPhrase.isEmpty()) return true;
+    auto contains = [this](const QString &value) { return value.contains(searchPhrase, Qt::CaseInsensitive); };
     if (contains(m.name) || (!m.login.isEmpty() && contains('@' + stripAt(m.login))) ||
         contains(visibleMessageText(m, *hub->cfg))) return true;
     if (m.deleted && !hub->cfg->data["show_deleted_messages"].toBool()) return false;
@@ -1664,6 +1697,8 @@ int ChatView::search(const QString &text, int step) {
     const bool changed = query != text.trimmed();
     if (changed) {
         query = text.trimmed();
+        searchPhrase = query;
+        searchFilters = parseSearchFilters(searchPhrase);
         documents.clear();
         documentUse.clear();
         details.clear();
@@ -1704,9 +1739,7 @@ Composer::Composer(Images *imageCache, QWidget *parent) : QLineEdit(parent), ima
         }
     });
     connect(this, &QLineEdit::selectionChanged, this, &Composer::scheduleSuggestions);
-    connect(this, &QLineEdit::textEdited, this, [this] {
-        if (!applyingHistory) historyIndex = -1;
-    });
+    connect(this, &QLineEdit::textEdited, this, [this] { recall = {}; });
     connect(images, &Images::ready, this, [this](const QString &url) {
         if (!suggestionPopup || !suggestionPopup->isVisible()) return;
         for (int row = 0; row < suggestionPopup->count(); ++row) {
@@ -1723,8 +1756,7 @@ void Composer::recordSent(const QString &text) {
     if (text.trimmed().isEmpty()) return;
     sentHistory << text;
     if (sentHistory.size() > 200) sentHistory.removeFirst();
-    historyIndex = -1;
-    historyDraft.clear();
+    recall = {};
 }
 
 QString Composer::completionPrefix() const {
@@ -1825,7 +1857,7 @@ void Composer::renderSuggestions(int selected) {
 }
 
 void Composer::refreshSuggestions() {
-    if (!hasFocus() || !isVisible() || hasSelectedText() || completionPrefix().isEmpty()) {
+    if (!hasFocus() || !isVisible() || recall.index >= 0 || hasSelectedText() || completionPrefix().isEmpty()) {
         hideSuggestions();
         return;
     }
@@ -1850,6 +1882,7 @@ void Composer::refreshSuggestions() {
 
 void Composer::applyCompletion(int index) {
     if (index < 0 || index >= completions.size()) return;
+    recall = {};
     completionIndex = index;
     const QString word = completions[index];
     completionValue = completionHead + word +
@@ -1869,6 +1902,16 @@ void Composer::focusOutEvent(QFocusEvent *event) {
 void Composer::hideEvent(QHideEvent *event) {
     hideSuggestions();
     QLineEdit::hideEvent(event);
+}
+
+static int selectionAnchor(const QLineEdit *field) {
+    if (!field->hasSelectedText()) return field->cursorPosition();
+    return field->selectionStart() == field->cursorPosition() ? field->selectionEnd() : field->selectionStart();
+}
+
+static void restoreCursor(QLineEdit *field, int cursor, int anchor) {
+    if (anchor == cursor) field->setCursorPosition(cursor);
+    else field->setSelection(anchor, cursor - anchor);
 }
 
 void Composer::keyPressEvent(QKeyEvent *e) {
@@ -1893,27 +1936,21 @@ void Composer::keyPressEvent(QKeyEvent *e) {
         return;
     }
     if (e->key() == Qt::Key_Up && e->modifiers() == Qt::NoModifier && !sentHistory.isEmpty()) {
-        if (historyIndex < 0) {
-            historyDraft = text();
-            historyIndex = sentHistory.size();
-        }
-        historyIndex = qMax(0, historyIndex - 1);
-        applyingHistory = true;
-        setText(sentHistory[historyIndex]);
-        applyingHistory = false;
+        if (recall.index < 0)
+            recall = {int(sentHistory.size()), cursorPosition(), selectionAnchor(this), text()};
+        recall.index = qMax(0, recall.index - 1);
+        setText(sentHistory[recall.index]);
         hideSuggestions();
         return;
     }
-    if (e->key() == Qt::Key_Down && e->modifiers() == Qt::NoModifier && historyIndex >= 0) {
-        ++historyIndex;
-        applyingHistory = true;
-        if (historyIndex >= sentHistory.size()) {
-            historyIndex = -1;
-            setText(historyDraft);
+    if (e->key() == Qt::Key_Down && e->modifiers() == Qt::NoModifier && recall.index >= 0) {
+        if (++recall.index >= sentHistory.size()) {
+            setText(recall.draft);
+            restoreCursor(this, recall.cursor, recall.anchor);
+            recall = {};
         } else {
-            setText(sentHistory[historyIndex]);
+            setText(sentHistory[recall.index]);
         }
-        applyingHistory = false;
         hideSuggestions();
         return;
     }
@@ -2112,6 +2149,54 @@ Pane::Pane(Hub *h, QList<Source *> list, QWidget *p, bool isDetached)
     searchInput->setPlaceholderText(hub->cfg->T("Search messages…"));
     searchInput->setClearButtonEnabled(true);
     searchInput->installEventFilter(this);
+    auto *filters = new QToolButton(searchBar);
+    filters->setObjectName("search-filters");
+    filters->setToolTip(hub->cfg->T("Search filters"));
+    filters->setAccessibleName(filters->toolTip());
+    QPixmap funnel(16, 16);
+    funnel.fill(Qt::transparent);
+    {
+        QPainter painter(&funnel);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(filters->palette().buttonText(), 1.5));
+        painter.drawPolygon(QPolygonF{{1,3}, {15,3}, {10,9}, {10,13}, {6,14}, {6,9}});
+    }
+    filters->setIcon(QIcon(funnel));
+    filters->setPopupMode(QToolButton::InstantPopup);
+    auto *filterMenu = new QMenu(filters);
+    filters->setMenu(filterMenu);
+    const auto addFilter = [this, filterMenu](const QString &label, const QString &token) {
+        auto *action = filterMenu->addAction(label);
+        action->setData(token);
+        action->setCheckable(true);
+        connect(action, &QAction::triggered, this, [this, token](bool add) {
+            auto phrase = searchInput->text().trimmed();
+            auto parts = parseSearchFilters(phrase);
+            parts.remove(token.section(':', 0, 0));
+            QStringList values = parts.values();
+            if (add) values.prepend(token);
+            values << phrase;
+            searchInput->setText(values.join(' '));
+            searchInput->setFocus();
+            if (add && token == "from:") searchInput->setCursorPosition(token.size());
+        });
+    };
+    addFilter(hub->cfg->T("From user…"), "from:");
+    filterMenu->addSeparator();
+    addFilter("Twitch", "on:twitch");
+    addFilter("YouTube", "on:youtube");
+    addFilter("Kick", "on:kick");
+    filterMenu->addSeparator();
+    addFilter(hub->cfg->T("Links"), "has:link");
+    addFilter(hub->cfg->T("Alerts"), "is:alert");
+    connect(filterMenu, &QMenu::aboutToShow, this, [this, filterMenu] {
+        for (auto *action : filterMenu->actions()) {
+            if (action->isSeparator()) continue;
+            const auto token = action->data().toString();
+            const auto active = view->searchFilters.value(token.section(':', 0, 0));
+            action->setChecked(token == "from:" ? !active.isEmpty() : active.toLower() == token);
+        }
+    });
     searchCount = new QLabel(searchBar);
     auto *previous = new QToolButton(searchBar);
     previous->setToolTip(hub->cfg->T("Previous match") + " (Shift+Enter)");
@@ -2124,6 +2209,7 @@ Pane::Pane(Hub *h, QList<Source *> list, QWidget *p, bool isDetached)
     auto *closeSearch = new QToolButton(searchBar);
     closeSearch->setToolTip(hub->cfg->T("Close search") + " (Esc)");
     closeSearch->setText("×");
+    searchLayout->addWidget(filters);
     searchLayout->addWidget(searchInput, 1);
     searchLayout->addWidget(searchCount);
     searchLayout->addWidget(previous);
@@ -2376,15 +2462,15 @@ void Pane::switchComposer() {
     const auto next = target->currentData().toString();
     if (next == composerKey) return;
     if (!composerKey.isEmpty() && (!input->text().isEmpty() || !reply.id.isEmpty() || !input->sentHistory.isEmpty())) {
-        drafts.insert(composerKey, {input->text(), input->cursorPosition(), reply, input->sentHistory});
+        drafts.insert(composerKey, {input->text(), input->cursorPosition(), reply, input->sentHistory,
+                                    input->recall, selectionAnchor(input)});
     }
     composerKey = next;
     const auto draft = drafts.take(next);
     input->sentHistory = draft.history;
-    input->historyIndex = -1;
-    input->historyDraft.clear();
+    input->recall = draft.recall;
     input->setText(draft.text);
-    input->setCursorPosition(draft.cursor);
+    restoreCursor(input, draft.cursor, draft.anchor);
     sending = pendingSends.contains(next);
     input->setReadOnly(sending);
     sendButton->setEnabled(!sending);
@@ -3044,7 +3130,8 @@ void Pane::send() {
             auto &draft = self->drafts[key];
             draft.history.append(text);
             if (draft.history.size() > 200) draft.history.removeFirst();
-            if (draft.text == text) { draft.text.clear(); draft.cursor = 0; }
+            draft.recall = {};
+            if (draft.text == text) { draft.text.clear(); draft.cursor = draft.anchor = 0; }
             if (draft.reply.id == replyId) draft.reply = Message();
         }
     });

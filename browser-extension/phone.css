@@ -27,7 +27,7 @@ dialog{background:#1d1d22;color:#efeff1;border:1px solid #555;border-radius:6px;
 .embedded-chat .header-actions{display:none}.embedded-chat #chat-actions{position:relative;flex:none}
 .embedded-chat #chat-menu-button{padding:3px 5px}.embedded-chat #stream-titles{flex:1;min-width:0;display:grid;gap:2px}
 .stream-title{display:flex;align-items:center;gap:5px;color:#efeff1;font-size:12px;line-height:16px;font-weight:700;min-width:0}
-.embedded-chat #stream-titles{max-height:40dvh;overflow:hidden;cursor:ns-resize;touch-action:none}
+.embedded-chat #stream-titles{max-height:40dvh;align-self:stretch;grid-auto-rows:max-content;align-content:safe center;overflow:auto;overscroll-behavior:contain;cursor:ns-resize;touch-action:none}
 .stream-title>span:last-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--header-lines,1);
   overflow:hidden;overflow-wrap:anywhere;white-space:normal}
 #header-resize,#chat-mode-resize{height:5px;flex:none;background:#111;border-bottom:1px solid #282828;cursor:ns-resize;touch-action:none}
@@ -83,6 +83,16 @@ dialog{background:#1d1d22;color:#efeff1;border:1px solid #555;border-radius:6px;
 .embedded-chat .composer select{max-width:min(140px,33%)}
 .embedded-chat #character-count{color:#8b8b94;font-size:10px;white-space:nowrap}
 .embedded-chat #latest{position:absolute;bottom:5px;right:8px;font-size:12px}
+/* A creator may have many live broadcasts. Share space between their titles,
+   chat modes and activity cards, keeping the message list and composer usable. */
+.embedded-chat #chat{overflow-y:auto}
+.embedded-chat header{min-height:32px}
+.embedded-chat #chat-actions{align-self:flex-start}
+.embedded-chat .log-shell{min-height:clamp(48px,32dvh,220px);overflow:hidden}
+.embedded-chat #engagements{flex-shrink:1;min-height:min(42px,10dvh)}
+.embedded-chat #stream-titles,.embedded-chat #status,.embedded-chat #engagements{scrollbar-width:thin;scrollbar-color:#444 #111}
+.embedded-chat #reply-text{min-width:0;overflow-wrap:anywhere;overflow:auto;max-height:3.8em}
+.embedded-chat #chat-menu{max-height:calc(100dvh - 38px);overflow-y:auto}
 .embedded-chat dialog{background:#000;color:#efeff1;border:1px solid #333;border-radius:0}
 .desktop-menu{background:#111;border:1px solid #333;z-index:2;min-width:120px;max-width:min(220px,95vw);padding:2px}
 .desktop-menu button{width:100%;text-align:left}
@@ -116,6 +126,10 @@ dialog{background:#1d1d22;color:#efeff1;border:1px solid #555;border-radius:6px;
 #chat-find{display:flex;align-items:center;gap:3px;padding:4px;flex:none;background:#171717;border-bottom:1px solid #303030;font-size:12px}
 #chat-find input{flex:1;min-width:0;width:0;padding:4px 6px}
 #chat-find button{padding:3px 5px;min-width:22px;font-size:14px}
+#find-filter svg{display:block;margin:auto}
+#find-options{display:flex;flex-wrap:wrap;gap:4px;padding:5px;background:#111;border-bottom:1px solid #303030}
+#find-options button{padding:3px 6px;font-size:12px;border-radius:4px}
+#find-options button[aria-pressed=true],#find-filter[aria-expanded=true]{border-color:#5ac5ff;color:#9addff;background:#193347}
 #find-count{font-variant-numeric:tabular-nums;color:#d6d6d6;margin-inline:3px}
 #messages .find-hit{box-shadow:inset 3px 0 #cd9d46,inset 0 0 0 100vmax #cd9d4619}
 #messages .find-current{outline:1px solid #5ac5ff;outline-offset:-1px;box-shadow:inset 3px 0 #5ac5ff,inset 0 0 0 100vmax #419eea35}

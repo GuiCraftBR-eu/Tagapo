@@ -9,10 +9,11 @@ const extension = browserMode ? globalThis.browser || globalThis.chrome : null;
 let alertIcons = {}, roleIcons = {}, browserReplay = false, hasRendered = false, mixedChat = false;
 let browserPort, browserConnected, nextRequest = 0, feedbackTimer;
 let hoverPaused = false, followOnLeave = false, heldReset = false, heldMessages = [];
-const drafts = new Map(), sending = new Map();
+const drafts = new Map(), sending = new Map(), histories = new Map();
 let composerSource = '';
 const searchText = new WeakMap();
 let findQuery = '', findRows = [], findIndex = -1;
+let search = parseSearch('');
 let dismissAssetTooltip = () => {};
 const pendingRequests = new Map();
 if (browserMode) {
@@ -41,6 +42,8 @@ if (browserMode) {
 }
 const pt = {
   'Search messages':'Buscar mensagens', 'Previous match':'Resultado anterior', 'Next match':'Próximo resultado',
+  'Search filters':'Filtros de pesquisa', 'From user…':'De um usuário…', 'Links':'Links', 'Alerts':'Alertas',
+  'Up and Down recall sent messages for this channel.':'Use as setas para cima e para baixo para rever mensagens enviadas neste canal.',
   'Close search':'Fechar busca', 'Channel unavailable.':'Canal indisponível.',
   'Enter the six-digit code shown on your computer.':'Digite o código de seis dígitos mostrado no computador.',
   'Pairing code':'Código de pareamento', 'Connect':'Conectar',
@@ -126,7 +129,8 @@ function translate() {
   $('message').placeholder = t('Send a message…');
   if (browserMode) {
     $('find-text').placeholder = t('Search messages');
-    for (const id of ['find-text','find-previous','find-next','find-close']) {
+    $('message').title = t('Up and Down recall sent messages for this channel.');
+    for (const id of ['find-filter','find-text','find-previous','find-next','find-close']) {
       const element = $(id);
       element.dataset.label ||= element.getAttribute('aria-label');
       element.title = t(element.dataset.label);
@@ -186,7 +190,7 @@ function confirmAction(message) {
 }
 function pairView(message = '') {
   clearTimeout(timer); closeDetail();
-  drafts.clear(); sending.clear(); composerSource = ''; replySeq = 0;
+  drafts.clear(); sending.clear(); histories.clear(); composerSource = ''; replySeq = 0;
   $('message').value = ''; $('reply').hidden = true;
   sources = []; cursor = revision = 0; $('messages').replaceChildren();
   for (const id of ['preview-dialog', 'edit-dialog', 'mod-dialog']) if ($(id).open) $(id).close();
@@ -252,7 +256,7 @@ function selectChannel(key) {
     $('reply-text').textContent = draft?.label || '';
     input.disabled = $('send').disabled = sending.has(key);
     closeEmotePicker();
-    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('channel-restored'));
   }
   updateEditButton();
   if (browserMode) { updateAccountAvatar(); updateCharacterCount(); }
@@ -304,7 +308,12 @@ function messageRow(m, inThread = false, stripe = false) {
   if (browserMode && !inThread) {
     const searchable = [m.name, m.login && '@' + m.login.replace(/^@/, ''), m.deletionLabel];
     if (!m.deleted) searchable.push(m.text, m.alert, m.reply?.name, m.reply?.text);
-    searchText.set(row, searchable.filter(Boolean).join(' ').toLowerCase());
+    const clean = value => (value || '').toLowerCase().replace(/^@/, '');
+    searchText.set(row, {
+      fields:searchable.filter(Boolean).map(value => value.toLowerCase()),
+      login:clean(m.login), name:clean(m.name), platform:source?.platform, alert:isAlert,
+      link:!m.deleted && (!!m.links?.length || /\bhttps?:\/\/\S+/i.test(m.text))
+    });
   }
   if (/^#[0-9a-f]{6}$/i.test(m.highlight || ''))
     row.style.backgroundColor = browserMode ? m.highlight : `color-mix(in srgb, ${m.highlight} 24%, #080808)`;
@@ -370,6 +379,7 @@ function messageRow(m, inThread = false, stripe = false) {
         if (source.platform === 'youtube') {
           const mention = '@' + (m.login || m.name).replace(/^@/, '') + ' ';
           if (!field.value.startsWith(mention)) field.value = mention + field.value;
+          field.dispatchEvent(new Event('input'));
           replySeq = 0;
           $('reply').hidden = true;
           updateCharacterCount();
@@ -434,6 +444,27 @@ function updateSources(next) {
   select.hidden = writable.length <= 1; $('send-form').hidden = writable.length === 0;
   selectChannel(writable.some(source => source.key === old) ? old : select.value);
 }
+// Only consume recognized prefixes. Everything after them is a single literal phrase.
+function parseSearch(value) {
+  const tokens = {};
+  let rest = value.trim();
+  while (rest) {
+    const token = rest.match(/^(from:@?[^@\s][^\s]*|on:(?:twitch|youtube|kick)|has:link|is:alert)(?:\s+|$)/i);
+    if (!token) break;
+    const prefix = token[1].split(':', 1)[0].toLowerCase();
+    tokens[prefix] = token[1];
+    rest = rest.slice(token[0].length);
+  }
+  return {tokens, rest, phrase:rest.toLowerCase(), user:tokens.from?.slice(5).replace(/^@/, '').toLowerCase(),
+    platform:tokens.on?.slice(3).toLowerCase()};
+}
+function matchesSearch(row) {
+  const data = searchText.get(row);
+  return data && (!search.user || data.login === search.user || data.name === search.user) &&
+    (!search.platform || data.platform === search.platform) &&
+    (!search.tokens.has || data.link) && (!search.tokens.is || data.alert) &&
+    (!search.phrase || data.fields.some(field => field.includes(search.phrase)));
+}
 function showMatch(index, center) {
   findRows[findIndex]?.classList.remove('find-current');
   findIndex = findRows.length ? (index + findRows.length) % findRows.length : -1;
@@ -451,15 +482,38 @@ function showMatch(index, center) {
 function refreshMatches(typing) {
   const selected = findRows[findIndex]?.dataset.seq;
   const previous = findIndex;
-  for (const row of findRows) row.classList.remove('find-hit', 'find-current');
-  findRows = findQuery ? [...$('messages').children].filter(row => searchText.get(row)?.includes(findQuery)) : [];
-  for (const row of findRows) row.classList.add('find-hit');
+  findRows[findIndex]?.classList.remove('find-current');
+  findRows = [];
+  for (const row of $('messages').children) {
+    const hit = !!findQuery && !!matchesSearch(row);
+    row.classList.toggle('find-hit', hit);
+    if (hit) findRows.push(row);
+  }
   const retained = typing ? -1 : findRows.findIndex(row => row.dataset.seq === selected);
   const index = retained >= 0 ? retained : typing ? 0 : Math.min(Math.max(previous, 0), findRows.length - 1);
   showMatch(index, typing || !selected);
 }
 function setupMessageSearch() {
   const bar = $('chat-find'), field = $('find-text');
+  const filters = $('find-filter'), options = $('find-options');
+  function showOptions(visible) {
+    options.hidden = !visible;
+    filters.setAttribute('aria-expanded', String(visible));
+  }
+  filters.addEventListener('click', () => showOptions(options.hidden));
+  for (const button of options.children) button.addEventListener('click', () => {
+    const token = button.dataset.filter, key = token.split(':', 1)[0];
+    const parts = {...search.tokens};
+    const add = key === 'from' ? !parts.from : parts[key]?.toLowerCase() !== token;
+    delete parts[key];
+    const prefix = add ? token + ' ' : '';
+    const next = prefix + [...Object.values(parts), search.rest].join(' ');
+    if (next.length > field.maxLength) return;
+    field.value = next;
+    field.dispatchEvent(new Event('input'));
+    field.focus();
+    if (add && key === 'from') field.setSelectionRange(token.length, token.length);
+  });
   function open() {
     closeChatMenu();
     bar.hidden = false;
@@ -468,8 +522,9 @@ function setupMessageSearch() {
   function close() {
     const returnToLatest = nearLatest();
     bar.hidden = true;
-    field.value = findQuery = '';
-    refreshMatches(true);
+    showOptions(false);
+    field.value = '';
+    field.dispatchEvent(new Event('input'));
     if (returnToLatest) $('messages').scrollTop = $('messages').scrollHeight;
     if (!$('send-form').hidden) $('message').focus();
     else $('chat-menu-button').focus();
@@ -479,7 +534,13 @@ function setupMessageSearch() {
   $('find-next').addEventListener('click', () => showMatch(findIndex + 1, true));
   $('find-close').addEventListener('click', close);
   field.addEventListener('input', () => {
-    findQuery = field.value.trim().toLowerCase();
+    findQuery = field.value.trim();
+    search = parseSearch(findQuery);
+    for (const button of options.children) {
+      const token = button.dataset.filter;
+      const active = search.tokens[token.split(':', 1)[0]];
+      button.setAttribute('aria-pressed', String(token === 'from:' ? !!active : active?.toLowerCase() === token));
+    }
     refreshMatches(true);
   });
   document.addEventListener('keydown', event => {
@@ -488,7 +549,7 @@ function setupMessageSearch() {
       event.preventDefault(); open();
     } else if (!bar.hidden && (event.key === 'F3' || (event.key === 'Enter' && event.target === field))) {
       event.preventDefault(); showMatch(findIndex + (event.shiftKey ? -1 : 1), true);
-    } else if (!bar.hidden && event.key === 'Escape' && bar.contains(event.target)) {
+    } else if (!bar.hidden && event.key === 'Escape' && (bar.contains(event.target) || options.contains(event.target))) {
       event.preventDefault(); close();
     }
   });
@@ -874,6 +935,15 @@ $('send-form').addEventListener('submit', async event => {
   try {
     await request('/api/send', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({source,text,seq})});
     if (sending.get(source) !== token) return;
+    if (browserMode) {
+      // Keep only confirmed sends, in memory, with the same limits as desktop.
+      const items = histories.get(source)?.items || [];
+      items.push(text);
+      if (items.length > 200) items.shift();
+      histories.delete(source);
+      histories.set(source, {items, index:-1});
+      if (histories.size > 16) histories.delete(histories.keys().next().value);
+    }
     if (composerSource === source) {
       if (input.value === value && replySeq === seq) {
         input.value = ''; replySeq = 0; $('reply').hidden = true;
@@ -1532,6 +1602,7 @@ function setupCompletion() {
   }
   function apply(index) {
     if (!completion?.matches[index]) return;
+    endRecall();
     const {head, tail, matches} = completion;
     const prefix = head + matches[index].name;
     field.value = prefix + (/^\s/.test(tail) ? '' : ' ') + tail;
@@ -1568,11 +1639,38 @@ function setupCompletion() {
   }
   function suggest() {
     hide();
+    if (histories.get(channel.value)?.index >= 0) return;
     const ctx = token();
     if (ctx) debounce = setTimeout(() => { if (current(ctx)) load(ctx); }, 130);
   }
+  function endRecall() {
+    const history = histories.get(channel.value);
+    if (history) { history.index = -1; delete history.draft; }
+  }
+  function recall(direction) {
+    const history = histories.get(channel.value);
+    if (!history || (direction > 0 && history.index < 0)) return false;
+    hide();
+    if (history.index < 0) {
+      history.draft = {text:field.value, start:field.selectionStart, end:field.selectionEnd, direction:field.selectionDirection};
+      history.index = history.items.length;
+    }
+    history.index = Math.max(0, history.index + direction);
+    if (history.index === history.items.length) {
+      const draft = history.draft;
+      field.value = draft.text;
+      field.setSelectionRange(draft.start, draft.end, draft.direction);
+      endRecall();
+    } else {
+      field.value = history.items[history.index];
+      field.setSelectionRange(field.value.length, field.value.length);
+    }
+    updateCharacterCount();
+    return true;
+  }
   hide();
-  field.addEventListener('input', event => { updateCharacterCount(); if (!event.isComposing) suggest(); });
+  field.addEventListener('input', event => { endRecall(); updateCharacterCount(); if (!event.isComposing) suggest(); });
+  field.addEventListener('channel-restored', suggest);
   field.addEventListener('compositionend', suggest);
   field.addEventListener('focus', suggest);
   field.addEventListener('blur', hide);
@@ -1590,13 +1688,15 @@ function setupCompletion() {
       }
       hide(); return;
     }
-    if (['ArrowUp','ArrowDown'].includes(event.key) && current(completion) && completion.matches.length && !list.hidden) {
+    const arrow = ['ArrowUp','ArrowDown'].includes(event.key) && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
+    if (arrow && current(completion) && completion.matches.length && !list.hidden) {
       event.preventDefault();
       const count = completion.matches.length;
       completion.index = (completion.index + (event.key === 'ArrowDown' ? 1 : count - 1)) % count;
       completion.navigated = true;
       render(); return;
     }
+    if (arrow && recall(event.key === 'ArrowUp' ? -1 : 1)) { event.preventDefault(); return; }
     if (event.key !== 'Tab') return;
     const direction = event.shiftKey ? -1 : 1;
     if (current(completion)) {
