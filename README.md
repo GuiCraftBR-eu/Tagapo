@@ -1,69 +1,141 @@
 <div align="center">
 
+<img src="assets/ytchatterino-logo.png" width="80" height="80" alt="">
+
 # YT-Chatterino
 
-**Seus chats da Twitch, do YouTube e da Kick em uma só janela.**
+**Twitch, YouTube e Kick em um só chat.**
 
-Aplicativo independente, inspirado na interface do Chatterino. Disponível em português e inglês.
-
-[Baixar a versão mais recente](https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/latest) · [Começar](#começar) · [OBS Studio](#painel-no-obs-studio) · [Ajuda](#ajuda-e-limitações)
+[Baixar a versão mais recente][latest] · [Primeiros passos](#primeiros-passos) · [Extensão](#chat-no-navegador) · [OBS Studio](#obs-studio) · [Atalhos](#atalhos)
 
 </div>
 
-## Baixar
+Acompanhe cada canal em uma aba, divida a tela em painéis ou junte as mensagens de uma mesma live transmitida em várias plataformas. No chat misturado, você escolhe em qual canal responder.
 
-| Plataforma | Arquivo | Como abrir |
+O aplicativo tem interface em português do Brasil e inglês. Se quiser trocar o chat de um único site, pode usar **só a extensão**.
+
+## Baixar e instalar
+
+| Onde usar | [Versão 2.7.0][release] | Como instalar |
 | --- | --- | --- |
-| Windows 11 | [Aplicativo para Windows](https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Windows11-2.7.0.zip) | Extraia o ZIP e abra `YT-Chatterino.exe`. Mantenha as pastas e DLLs junto ao executável. |
-| Linux x86_64 | [Instalador Flatpak](https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Flatpak-Install.py) | Instale Flatpak e Python 3 e execute `python3 YT-Chatterino-Flatpak-Install.py --app`. |
+| Windows 11 · 64 bits | [Aplicativo portátil][windows] | Extraia o ZIP inteiro. Abra `YT-Chatterino.exe` sem movê-lo da pasta. |
+| Linux · x86_64 | [Instalador Flatpak][installer] | Instale Flatpak e Python 3. Na pasta do download, execute `python3 YT-Chatterino-Flatpak-Install.py --app`. |
+| Firefox | [Extensão assinada][firefox] | Abra o arquivo `.xpi` no Firefox e confirme a instalação. A extensão recebe atualizações automáticas. |
+| Chrome ou Edge | [ZIP do código-fonte][source] | Extraia o ZIP. Na página de extensões, ative o modo de desenvolvedor e carregue a pasta `browser-extension` sem compactação. |
+| OBS Studio 33 ou superior | [Plugin para Windows][obs-windows] · [Instalador para Linux][installer] | Siga as [instruções do OBS](#obs-studio) antes de abrir o painel. |
 
-No Linux, o instalador configura verificações automáticas pelo systemd de usuário, além de instalar o pacote Flatpak. É possível instalar o [arquivo Flatpak](https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Linux-2.7.0.flatpak) manualmente, mas nesse caso as atualizações não são configuradas automaticamente. O aplicativo não precisa de Python para funcionar. Os arquivos e seus SHA-256 estão na [página da versão](https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/tag/v2.7.0).
+**Já usa o aplicativo?** Para localizar a pasta da extensão no Chrome ou no Edge, abra **+ → Configurar extensão do navegador… → Pasta da extensão** no aplicativo. Após cada atualização, recarregue a extensão no navegador.
 
-Ao migrar do pacote nativo, o instalador copia as configurações antigas se ainda não existir um perfil Flatpak, sem apagar o original. Conecte as contas novamente no aplicativo e no painel do OBS: o armazenamento de credenciais é separado.
+No Windows, clique na seta verde que aparece na barra superior quando há uma atualização disponível. Os arquivos e seus códigos de verificação SHA-256 ficam na [página da versão][release].
 
-## Começar
+<details>
+<summary>Instalação manual, atualizações e migração no Linux</summary>
 
-1. Clique em **+** e cole um link ou digite o nome do canal. No YouTube, use o identificador do endereço, como `LofiGirl` para `youtube.com/@LofiGirl`.
-2. Escolha entre abas, painéis separados ou chat misturado. Canais com nomes parecidos em outras plataformas podem ser sugeridos quando estiverem ao vivo: confira os nomes antes de selecionar, pois eles podem pertencer a pessoas diferentes.
-3. Em **Configurações → Contas**, conecte as contas para enviar mensagens e usar as permissões de moderação disponíveis. Os guias ilustrados no aplicativo mostram como conectar YouTube e Kick.
+Execute o instalador sem `sudo` para configurar as atualizações automáticas pelo systemd do usuário. A instalação manual do [pacote Flatpak][flatpak] deixa as atualizações por sua conta.
 
-Ler o chat público do YouTube normalmente não exige conta, chave de API ou unidades. Enviar mensagens e moderar exige a API oficial e consome cota. Se o Google limitar a leitura pública, é possível ativar a alternativa pela API oficial no menu do canal; ela também consome cota.
+Ao migrar da versão nativa, o instalador preserva o perfil original e copia as configurações se ainda não houver um perfil Flatpak. Conecte as contas novamente. Para manter os acessos salvos, use um serviço de chaveiro compatível.
 
-## Recursos
+[Guia de instalação e atualização no Linux](docs/FLATPAK-LINUX.md)
 
-- **Organização:** abas, painéis divididos, chat misturado, canais salvos, janela separada e sobreposição com opacidade ajustável.
-- **Conversas:** emotes nativos, BTTV e 7TV, preenchimento com Tab, respostas, histórico de envio, busca e destaques.
-- **Busca no chat** — Pressione Ctrl+F com o chat em foco para buscar texto, emotes ou nomes. Enter avança, Shift+Enter volta e Esc fecha a busca. Na extensão, a busca inclui as últimas 250 mensagens exibidas.
-- **Rascunhos** — Cada destino do chat misturado guarda o texto e a resposta enquanto o painel estiver aberto. Ao trocar de canal, você recupera o rascunho daquele canal.
-- **Moderação:** quando seu cargo for reconhecido, a espada ativa botões ao lado das mensagens. Configure ações e ícones em **Configurações → Moderação**. As ações exigem as permissões da plataforma; reconecte a Twitch para conceder as novas permissões de AutoMod e modos de chat.
-- **Comandos:** digite `/` no início da mensagem e use Tab para completar os comandos disponíveis. `/ban`, `/timeout` e `/unban` usam as permissões da plataforma; `/mod`, `/unmod`, `/vip` e `/unvip` estão disponíveis onde a API oferece esses cargos. Na Twitch, o nome pode ser consultado pela API; nas outras plataformas, o usuário precisa aparecer no histórico recente do painel. Comandos de bots como `!comando` continuam sendo enviados como mensagens normais. O cartão de usuário também oferece os botões de cargos para o dono do canal.
-- **Acompanhar:** alertas, enquetes, mensagens fixadas com links clicáveis e notificações de canais ao vivo quando disponíveis.
-- **Celular:** no menu do painel, escolha **Abrir no celular** e leia o QR code. Computador e celular precisam estar na mesma rede confiável.
-- **VODs:** a extensão do navegador sincroniza o chat com a reprodução. Abra a VOD no navegador e selecione-a pelo botão **+**. A disponibilidade depende da plataforma e do vídeo.
+</details>
 
-Para a extensão, use **+ → Configurar extensão do navegador…**. No Firefox, instale a [extensão assinada](https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Firefox-2.7.0.xpi); ela recebe atualizações assinadas automaticamente. No Chrome ou Edge, carregue a pasta `browser-extension` do aplicativo no modo de desenvolvedor.
+## Primeiros passos
 
-## Painel no OBS Studio
+1. Pressione `Ctrl+T` ou clique em **+**. Cole o link da live ou escolha a plataforma e digite o nome do canal. No YouTube, use o identificador do canal, como `@LofiGirl`, ou cole o link do vídeo para abrir uma transmissão específica.
+2. Escolha **Abas separadas**, **Lado a lado**, **Um acima do outro** ou **Chat misturado**. Se aparecerem sugestões de canais ao vivo com nomes parecidos, confira se pertencem ao mesmo criador antes de juntá-los.
+3. Para enviar mensagens pelo aplicativo, conecte sua conta em **Configurações → Contas**. No chat misturado, confira o canal selecionado ao lado da caixa de mensagem antes de pressionar `Enter`.
 
-O painel reúne os canais das suas contas em um único chat. As contas do OBS são **separadas** das do aplicativo independente; conecte-as em **Configurações → Contas** no próprio painel. No YouTube, é necessário haver uma live ativa.
+> **Cada canal tem seu próprio rascunho.** Comece uma resposta na Twitch, mude para o YouTube e volte à Twitch. O texto, o cursor e a resposta estarão onde você os deixou. Os rascunhos duram enquanto o painel estiver aberto. O aplicativo também separa o histórico de envio por canal.
 
-**Windows:** baixe o [plugin para OBS](https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-OBS-Windows-2.7.0.zip). Com o OBS fechado, extraia a pasta `yt-chatterino-obs` para `%PROGRAMDATA%\obs-studio\plugins` e reabra o OBS. É necessário instalar a 2.5.6 manualmente uma vez; depois, o plugin verifica atualizações e as aplica ao reiniciar o OBS.
+### No dia a dia
 
-**Linux:** instale primeiro o OBS Studio Flatpak pelo Flathub e execute `python3 YT-Chatterino-Flatpak-Install.py --obs`. Use `--both` para instalar o aplicativo e o plugin. O instalador configura atualizações para seu usuário; reinicie o OBS depois de uma atualização. O plugin é para o OBS Flatpak.
+- Passe o mouse sobre um **emote ou distintivo** para ampliá-lo. O aplicativo aceita emotes nativos, 7TV e BetterTTV.
+- Clique no nome de alguém para ver o **perfil e as mensagens recentes**. Clique com o botão direito na mensagem para responder ou mencionar o autor.
+- Clique com o botão direito no título da live e escolha **Atividade recente** para ver inscrições, membros, Bits e outras contribuições recebidas durante a conexão. Expanda um grupo de inscrições de presente para ver os destinatários disponíveis.
+- Para **moderar**, use `Ctrl` + clique direito na mensagem. Digite `/` e pressione `Tab` para consultar os comandos. As ações dependem do seu cargo e das permissões da conta.
+- Clique com o botão direito na aba, escolha **Abrir no celular** e leia o código QR. Use a mesma rede local confiável nos dois dispositivos.
 
-Em ambos, ative **Painéis → YT-Chatterino**. Os plugins exigem OBS Studio 33 ou mais recente.
+## Chat no navegador
 
-## Ajuda e limitações
+Abra uma live ou uma gravação com replay de chat e clique em **YT-Chatterino** no painel de mensagens. Para voltar ao chat original, escolha **Chat do site** no menu do painel.
 
-- **Google 403 / acesso negado:** em projetos OAuth em teste, adicione a conta Google em **Google Auth Platform → Público-alvo → Usuários de teste**. Consulte o [guia de login](docs/GOOGLE-LOGIN.md).
-- Recursos dependem dos dados, das permissões e da disponibilidade das plataformas. O histórico da Twitch depende de serviço externo; a leitura da Kick usa uma interface pública não oficial.
-- A extensão compartilha com o app local o estado das VODs, as lives abertas e painéis visíveis da Twitch. Enquetes gratuitas da Twitch podem ser votadas no app quando a enquete estiver aberta na aba conectada. Apostas com pontos e votos no YouTube ou na Kick continuam no navegador.
-- A votação pelo app foi testada em navegador com uma página simulada; a confirmação em uma enquete real autenticada ainda está pendente.
-- As credenciais ficam no armazenamento protegido do sistema. Não compartilhe tokens nem arquivos OAuth. No Arch, é necessário um chaveiro compatível para salvar acessos.
-- No Windows, use a seta na barra superior para atualizar o aplicativo. No Linux, consulte o [guia Flatpak](docs/FLATPAK-LINUX.md). Para relatar problemas, [abra uma issue](https://github.com/GuiCraftBR-eu/YT-Chatterino/issues).
+- **Troca automática** — Clique no ícone da extensão e marque **Substituir automaticamente chat ao vivo e replay de VOD**.
+- **Pausa** — Passe o mouse sobre as mensagens para pausar a rolagem. Para mudar esse comportamento, abra **Aparência** no menu do chat.
+- **Envio de mensagens** — A extensão usa a conta conectada no site. No YouTube, você pode conversar pelo navegador sem configurar a API do aplicativo.
+- **Replay no aplicativo** — Reproduza o vídeo no navegador e selecione a gravação pelo botão **+** do aplicativo. O chat acompanha o vídeo e permite apenas a leitura.
 
-## Código e avisos
+### Misturar canais no navegador
 
-[Compilar](docs/BUILDING.md) · [Histórico de alterações](CHANGELOG.md) · [Licenças](Licenses/NOTICE.txt)
+1. No aplicativo, abra **+ → Configurar extensão do navegador…**. Clique em **Pair browser chat…** e depois em **Generate and copy code** para copiar o código de pareamento.
+2. No navegador, clique no ícone da extensão, abra **Parear aplicativo para chats mistos**, cole o código e clique em **Salvar código**.
+3. Mantenha o aplicativo aberto. No menu do chat da live, selecione **Chats mistos** se a opção aparecer. Abra **Canais ao vivo** para conferir as sugestões automáticas e clique em **Vincular** nos canais desejados.
 
-YT-Chatterino é um projeto independente e não é afiliado ou endossado por YouTube/Google, Twitch/Amazon, Kick ou pelos responsáveis pelo Chatterino. Marcas e conteúdos de terceiros pertencem aos respectivos titulares.
+Para escrever em um canal vinculado, mantenha a live dele aberta em uma aba. Para acompanhar apenas o chat da página atual, escolha **Somente este site**.
+
+### Enquetes e previsões
+
+Com a extensão instalada e a live aberta no navegador, você pode ver mensagens fixadas e votar em enquetes da Twitch, do YouTube e da Kick pelo aplicativo. Na Twitch, também pode acompanhar o Hype Train e participar de previsões com pontos do canal. Para votar ou fazer uma previsão, entre na conta do site e conclua as confirmações que a plataforma solicitar.
+
+## OBS Studio
+
+O painel reúne os chats dos seus canais no OBS Studio 33 ou superior.
+
+- **Windows** — Feche o OBS, extraia o [ZIP do plugin][obs-windows] e coloque a pasta `yt-chatterino-obs` em `%PROGRAMDATA%\obs-studio\plugins`. Se usa o OBS portátil, coloque-a na pasta `plugins` dessa instalação.
+- **Linux** — Instale o OBS Studio pelo Flathub. Na pasta do [instalador][installer], execute `python3 YT-Chatterino-Flatpak-Install.py --obs`. Para instalar também o aplicativo, use `--both` no lugar de `--obs`. O plugin exige a edição Flatpak do OBS.
+
+Abra o OBS e ative **Painéis → YT-Chatterino**. Conecte as contas em **Configurações → Contas** no próprio painel. O OBS mantém os acessos separados do aplicativo. No YouTube, o canal precisa estar ao vivo para o chat aparecer.
+
+## Atalhos
+
+| Aplicativo e extensão | Ação |
+| --- | --- |
+| `Ctrl+F` | Buscar texto, nomes, `@usuários` ou códigos de emotes no chat em foco |
+| `Enter` / `Shift+Enter` | Avançar ou voltar nos resultados com a busca em foco |
+| `Esc` | Fechar a busca |
+| `Tab` | Completar emotes ou menções |
+
+| Apenas no aplicativo | Ação |
+| --- | --- |
+| `Ctrl+Shift+F` | Buscar em todos os chats |
+| `Ctrl+Alt+M` | Adicionar canais ao chat misturado |
+| `Ctrl+K` | Alternar rapidamente entre chats |
+| `F5` / `Ctrl+F5` | Recarregar os emotes ou reconectar os canais do painel |
+
+No navegador, a opção **Buscar mensagens** pesquisa as últimas 250 mensagens exibidas, inclusive em replays. No aplicativo, a busca usa o histórico mantido no painel.
+
+## Dúvidas frequentes
+
+**Preciso de uma chave para ler o chat do YouTube?**
+
+A leitura pública normalmente dispensa conta e chave de API. No aplicativo, o envio e a moderação usam a API oficial do YouTube e consomem cota. Se o Google limitar a leitura pública, ative **Usar API oficial se necessário** no menu do canal. Essa opção também consome cota.
+
+**O Google mostrou o erro 403 ao conectar minha conta. O que faço?**
+
+Se o projeto OAuth estiver em teste, inclua a conta usada no login na lista de usuários de teste. Veja o [guia de acesso do Google](docs/GOOGLE-LOGIN.md).
+
+**Por que o botão YT-Chatterino não aparece na página?**
+
+Abra o chat original e confira se ele está disponível. O botão só aparece quando o site oferece um chat ou replay compatível. No Chrome e no Edge, recarregue a extensão e a página após uma atualização.
+
+**Por que o histórico pode estar incompleto?**
+
+O histórico recente da Twitch depende de um serviço externo. A leitura da Kick usa uma interface pública não oficial e pode sofrer interrupções quando o site muda.
+
+[Relate um problema][issues] informando a versão do YT-Chatterino, o sistema, a plataforma e os passos para reproduzir a falha. Não publique tokens, códigos de pareamento ou arquivos de credenciais.
+
+## Documentação e licenças
+
+[Como compilar](docs/BUILDING.md) · [Notas das versões][releases] · [Histórico de alterações](CHANGELOG.md) · [Licenças e avisos](Licenses/NOTICE.txt)
+
+O YT-Chatterino é um projeto independente inspirado no Chatterino. Não tem vínculo oficial com o YouTube, o Google, a Twitch, a Amazon, a Kick ou a equipe do Chatterino. As marcas e os conteúdos de terceiros pertencem aos respectivos titulares.
+
+[latest]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/latest
+[release]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/tag/v2.7.0
+[windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Windows11-2.7.0.zip
+[installer]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Flatpak-Install.py
+[flatpak]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Linux-2.7.0.flatpak
+[firefox]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Firefox-2.7.0.xpi
+[source]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-Cpp-Source-2.7.0.zip
+[obs-windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.0/YT-Chatterino-OBS-Windows-2.7.0.zip
+[issues]: https://github.com/GuiCraftBR-eu/YT-Chatterino/issues
+[releases]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases
