@@ -1,3 +1,7 @@
+<p align="right">
+  <a href="README.en.md"><img src="docs/readme/english.svg" width="176" height="34" alt="Read in English"></a>
+</p>
+
 <div align="center">
 
 <img src="assets/ytchatterino-logo.png" width="80" height="80" alt="">
