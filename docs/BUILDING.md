@@ -1,10 +1,27 @@
+<p align="right">
+  <a href="BUILDING.pt-BR.md"><img src="readme/portugues.svg" width="194" height="34" alt="Ler em português"></a>
+</p>
+
 # Build the native application
 
-Requirements: CMake 3.24+, C++20 compiler, Qt 6.5+ Core/Gui/Widgets/Network/Svg; Qt Test for tests. Release Windows binaries use unmodified Qt 6.8.3 and MinGW GCC 13.1 x64. Python is not a build or runtime requirement for this application.
+Open a terminal in the repository root, where you’ll find `CMakeLists.txt`. The commands below build YT-Chatterino and run the tests.
+
+## Requirements
+
+- CMake 3.24 or later and Ninja
+- A C++20 compiler
+- Qt 6.5 or later with Core, Gui, Widgets, Network, Svg, and WebSockets
+- Qt Test to run the tests
+
+You can build and run the application without Python.
 
 ## Windows
 
-Install Qt 6.8.3 MinGW x64 with SVG/imageformats and the matching MinGW 13.1 compiler. Add Qt/bin and MinGW/bin to PATH. In a developer PowerShell:
+Official Windows releases use unmodified Qt 6.8.3 and MinGW GCC 13.1 x64.
+
+1. Install Qt 6.8.3 for MinGW x64 with SVG, WebSockets, and the image format plugins (`qtimageformats`). Install MinGW 13.1 x64 as well.
+2. Add the Qt and MinGW `bin` directories to `PATH`, then open PowerShell in the repository root.
+3. Run the commands below. If you installed Qt elsewhere, adjust `CMAKE_PREFIX_PATH` in the first line.
 
 ```powershell
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/mingw_64
@@ -14,9 +31,13 @@ windeployqt --release --no-opengl-sw --no-system-d3d-compiler --dir dist/YT-Chat
 Copy-Item build/YT-Chatterino.exe dist/YT-Chatterino/
 ```
 
-Deploy shared Qt and GCC runtime libraries. Keep plugins in their original folders. The Windows resource embeds the app icon and version. Run tests with the same Qt/compiler DLLs on PATH and `QT_QPA_PLATFORM=offscreen` if there is no desktop.
+Run `dist/YT-Chatterino/YT-Chatterino.exe` to start the app. To use it on another computer, copy the entire folder with the Qt and GCC runtime DLLs and keep the plugins in their original subfolders. The executable includes the app icon and version.
+
+Run the tests with the same Qt and compiler DLLs on `PATH`. In a headless environment, set `$env:QT_QPA_PLATFORM = "offscreen"` in PowerShell before running `ctest`.
 
 ## Linux (development build)
+
+The first command installs dependencies on Arch Linux. On other distributions, install the equivalent packages with your package manager. The last line launches the app and requires a graphical session.
 
 ```sh
 sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-svg qt6-imageformats qt6-websockets libsecret ttf-dejavu
@@ -26,14 +47,28 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ./build/yt-chatterino
 ```
 
-Official Linux releases use Flatpak for both the app and the OBS extension. The manifests are in `packaging/flatpak/`; CI builds and smoke-tests them before release. See [FLATPAK-LINUX.md](FLATPAK-LINUX.md) for installation and updates.
+Official Linux releases use Flatpak for both the app and the OBS extension. The manifests are in `packaging/flatpak/`. Before each release, CI builds both packages and checks that they start. See the [Flatpak installation and update guide](FLATPAK-LINUX.en.md).
 
-`--profile /absolute/directory` uses an isolated `.ytchatterino.json` and an independent encrypted credential namespace. Test fixtures never require real tokens. Do not check private profiles or OAuth JSON into Git.
+## Test with an isolated profile
 
-Modules: `core` (data/parsing/settings), `network` (HTTP/images), `accounts` (OAuth/vault), `chat` (sources/actions), `view` (virtual chat/panes), `application`/`settings` (windows), `updater` (verified transactions). CMake's `APP_VERSION` is the single application version.
+Start the app with `--profile /absolute/directory` to use a separate `.ytchatterino.json` file and a dedicated store for the profile’s encrypted credentials. Test fixtures never require real tokens. Keep private profiles and OAuth JSON files out of Git.
 
-## Reproduzir o benchmark da 2.1.0
+## Code structure
 
-O alvo opcional `chatterino_benchmark` usa a interface e o renderizador de produção com um perfil isolado e rede bloqueada. Ative-o com `-DBUILD_BENCHMARKS=ON` ao configurar o CMake. Ele não acompanha o aplicativo distribuído.
+| Module | Purpose |
+| --- | --- |
+| `core` | Data, parsing, and settings |
+| `network` | HTTP requests and images |
+| `accounts` | OAuth and secure credential storage |
+| `chat` | Chat sources and actions |
+| `view` | Virtualized chat display and panes |
+| `application` and `settings` | Application and settings windows |
+| `updater` | Update verification and installation |
 
-Os scripts de `benchmarks/` são ferramentas de comparação da versão antiga: exigem Python com Tk somente na máquina que executa a comparação com a 1.3.0. O aplicativo 2.1.0 continua inteiramente em C++/Qt e não depende de Python. O protocolo, as limitações e os comandos estão em [BENCHMARK-1.3.0-2.1.0.md](BENCHMARK-1.3.0-2.1.0.md).
+CMake sets `APP_VERSION` from the project version in `CMakeLists.txt`.
+
+## Reproduce the 2.1.0 benchmark
+
+Add `-DBUILD_BENCHMARKS=ON` to the `cmake -S . -B build` command to enable the optional `chatterino_benchmark` target. It uses the production interface and renderer with an isolated profile and no network access. The benchmark executable is excluded from release packages.
+
+Only the scripts in `benchmarks/` that compare results with version 1.3.0 require Python with Tk. Version 2.1.0 uses C++ and Qt. See the [1.3.0 and 2.1.0 benchmark report (in Portuguese)](BENCHMARK-1.3.0-2.1.0.md) for the method, limitations, and commands.

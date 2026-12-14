@@ -129,7 +129,7 @@ O histórico recente da Twitch depende de um serviço externo. A leitura da Kick
 
 ## Documentação e licenças
 
-[Como compilar](docs/BUILDING.md) · [Notas das versões][releases] · [Histórico de alterações](CHANGELOG.md) · [Licenças e avisos](Licenses/NOTICE.txt)
+[Como compilar](docs/BUILDING.pt-BR.md) · [Notas das versões][releases] · [Histórico de alterações](CHANGELOG.md) · [Licenças e avisos](Licenses/NOTICE.txt)
 
 O YT-Chatterino é um projeto independente inspirado no Chatterino. Não tem vínculo oficial com o YouTube, o Google, a Twitch, a Amazon, a Kick ou a equipe do Chatterino. As marcas e os conteúdos de terceiros pertencem aos respectivos titulares.
 
