@@ -42,6 +42,8 @@ class ChatView : public QAbstractScrollArea {
     bool hoverInside = false, previewHolding = false, hoverSuspended = false, hoverResumeFollow = false;
     int messageCap = 2000;
     QString query;
+    QList<qint64> searchMatches;
+    int searchIndex = -1;
     QPushButton *latest;
     QLabel *pauseIndicator;
     QTimer resizeTimer;
@@ -92,7 +94,10 @@ class ChatView : public QAbstractScrollArea {
     void stopAutoScroll();
     void advanceAutoScroll(QPoint pointer, qreal seconds);
     int search(const QString &text, int step = 0);
+    bool matchesSearch(const Message &message) const;
+    void rebuildSearch();
   signals:
+    void searchChanged(int current, int total);
     void userClicked(yc::Message message);
     void threadClicked(yc::Message message);
     void messageMenuRequested(yc::Message message, QPoint global);
@@ -197,6 +202,17 @@ class Pane : public QWidget {
     ChatView *view = nullptr;
     QLineEdit *searchInput;
     Message reply;
+    struct Draft {
+        QString text;
+        int cursor = 0;
+        Message reply;
+        QStringList history;
+    };
+    QHash<QString, Draft> drafts;
+    QHash<QString, quint64> pendingSends;
+    QString composerKey;
+    void switchComposer();
+    void updateReplyBar();
     bool sending = false;
     int headerLines = 0, headerDragStartY = 0, headerDragStartLines = 0;
     bool headerDragging = false, headerDragMoved = false;

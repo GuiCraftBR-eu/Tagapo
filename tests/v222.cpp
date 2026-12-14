@@ -114,8 +114,90 @@ void NativeTests::sendLocksInputAndKeepsHistory() {
     auto *yt = app->hub.source("youtube", "0sfDth4lMLc");
     pane->setSources({yt});
     QVERIFY(!pane->input->isReadOnly());
+    QVERIFY(pane->input->text().isEmpty());
+    QVERIFY(pane->input->sentHistory.isEmpty());
+    pane->input->setText("new destination");
     response("{\"data\":[{\"is_sent\":true,\"message_id\":\"late\"}]}", {});
-    QCOMPARE(pane->input->text(), "pending during change");
+    QCOMPARE(pane->input->text(), "new destination");
+    pane->setSources({twitch, yt});
+    QCOMPARE(pane->targetSource(), yt);
+    pane->target->setCurrentIndex(0);
+    QVERIFY(pane->input->text().isEmpty());
+    QCOMPARE(pane->input->sentHistory.last(), "pending during change");
+    pane->target->setCurrentIndex(1);
+    QCOMPARE(pane->input->text(), "new destination");
+}
+
+void NativeTests::mixedDraftsAndReplies() {
+    auto *kick = app->hub.source("kick", "example");
+    auto *pane = app->addWorkspace({twitch, kick})->focusedPane.data();
+    Message message;
+    message.id = "1234"; message.source = twitch->key; message.login = "viewer"; message.text = "hello";
+    pane->startReply(message);
+    pane->input->setText("Twitch draft");
+    pane->input->setCursorPosition(4);
+    pane->target->setCurrentIndex(1);
+    QVERIFY(pane->input->text().isEmpty());
+    QVERIFY(pane->reply.id.isEmpty());
+    pane->input->setText("Kick draft");
+    pane->setSources({kick, twitch});
+    QCOMPARE(pane->targetSource(), kick);
+    QCOMPARE(pane->input->text(), "Kick draft");
+    emit kick->redacted({{"all", true}});
+    pane->target->setCurrentIndex(1);
+    QCOMPARE(pane->input->text(), "Twitch draft");
+    QCOMPARE(pane->input->cursorPosition(), 4);
+    QCOMPARE(pane->reply.id, message.id);
+    pane->target->setCurrentIndex(0);
+    emit twitch->redacted({{"message_id", message.id}});
+    pane->target->setCurrentIndex(1);
+    QVERIFY(pane->reply.id.isEmpty());
+    QCOMPARE(pane->input->text(), "Twitch draft");
+    pane->setSources({kick});
+    pane->mentionUser(message);
+    pane->startReply(message);
+    QCOMPARE(pane->input->text(), "Kick draft");
+    QCOMPARE(pane->targetSource(), kick);
+}
+
+void NativeTests::liveSearchNavigation() {
+    auto *pane = app->addWorkspace({twitch})->focusedPane.data();
+    auto *view = pane->view;
+    view->messageCap = 4;
+    Message first; first.seq = 1; first.name = "Viewer"; first.login = "login"; first.text = "first result";
+    Message second = first; second.seq = 2; second.text = "second RESULT";
+    Message other = first; other.seq = 3; other.text = "something else";
+    Message last = first; last.seq = 4; last.text = "last result";
+    view->setMessages({first, second, other});
+    pane->showSearch();
+    pane->searchInput->setText("ReSuLt");
+    QCOMPARE(pane->searchCount->text(), "1/2");
+    QTest::keyClick(pane->searchInput, Qt::Key_Return);
+    QCOMPARE(pane->searchCount->text(), "2/2");
+    view->append(last);
+    QCOMPARE(pane->searchCount->text(), "2/3");
+    view->setMessages({first, second, other, last});
+    QCOMPARE(pane->searchCount->text(), "2/3");
+    QTest::keyClick(pane->searchInput, Qt::Key_F3);
+    QCOMPARE(pane->searchCount->text(), "3/3");
+    QTest::keyClick(pane->searchInput, Qt::Key_Return);
+    QCOMPARE(pane->searchCount->text(), "1/3");
+    QTest::keyClick(pane->searchInput, Qt::Key_Return, Qt::ShiftModifier);
+    QCOMPARE(pane->searchCount->text(), "3/3");
+    other.seq = 5;
+    view->append(other);
+    QCOMPARE(pane->searchCount->text(), "2/2");
+    QCOMPARE(view->searchMatches.at(view->searchIndex), last.seq);
+    pane->searchInput->setText("@login");
+    QCOMPARE(pane->searchCount->text(), "1/4");
+    first.deleted = true;
+    app->cfg.data["show_deleted_messages"] = false;
+    view->setMessages({first, second});
+    pane->searchInput->setText("first result");
+    QCOMPARE(pane->searchCount->text(), "0/0");
+    QTest::keyClick(pane->searchInput, Qt::Key_Escape);
+    QVERIFY(pane->searchBar->isHidden());
+    QVERIFY(view->query.isEmpty());
 }
 
 void NativeTests::pickerStaysOpenForMultipleEmotes() {

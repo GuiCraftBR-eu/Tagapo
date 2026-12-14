@@ -83,6 +83,14 @@ server.on('upgrade', (req, socket, head) => {
       break;
     }
     case '/api/link': frame.linked = true; reply(200, {ok:true}); break;
+    case '/api/user-history':
+      assert.equal(api.searchParams.get('source'), linked.key);
+      assert.equal(api.searchParams.get('seq'), '1');
+      reply(200, {name:'Linked viewer', messages:[
+        {seq:1, source:linked.key, name:'Linked viewer', text:'Linked message'},
+        {seq:2, source:linked.key, name:'Linked viewer', text:'Outside retained history'}
+      ]});
+      break;
     case '/api/discover': reply(200, {ok:true, searching:false}); break;
     case '/api/emotes': reply(200, api.searchParams.get('group') === 'subs' ?
       {account:'viewer', emotes:Array.from({length:205}, (_, i) => ({name:'Subscriber' + String(i).padStart(3,'0'), url:emote}))} :
@@ -269,14 +277,41 @@ async function typeAndSend(frame, text) {
     assert.equal(await chat.getByText('While paused', {exact:false}).count(), 0);
     await page.locator('#outside').hover();
     await chat.getByText('While paused', {exact:false}).waitFor();
+    await chat.locator('#message').press('Control+f');
+    const find = chat.locator('#find-text');
+    await find.fill('kAPpa');
+    assert.equal(await chat.locator('#find-count').textContent(), '1/2');
+    await find.press('Enter');
+    assert.match(await chat.locator('.find-current').textContent(), /While paused/);
+    await find.press('Enter');
+    assert.match(await chat.locator('.find-current').textContent(), /Live message/);
+    await find.press('Shift+Enter');
+    await page.locator('#log').evaluate((log, row) => log.insertAdjacentHTML('beforeend',
+      row.replace('original','extra').replace('Live message','Added during search').replace('<img src=', '<button><img class="chat-line__message--emote" src=').replace('</span><button type="button"', '</button></span><button type="button"')), twitchRow);
+    await chat.locator('#find-count').getByText('2/3').waitFor();
+    assert.match(await chat.locator('.find-current').textContent(), /While paused/);
+    await find.fill('no matching text');
+    assert.equal(await chat.locator('#find-count').textContent(), '0/0');
+    await find.press('Escape');
+    assert.equal(await chat.locator('#chat-find').isVisible(), false);
+    assert.equal(await chat.locator('.find-hit').count(), 0);
     await chat.locator('.row').filter({hasText:'Live message'}).click({button:'right'});
     await chat.locator('#reply-text').waitFor();
     assert.match(await chat.locator('#reply-text').textContent(), /^Replying to Viewer/);
     await chat.locator('#message').fill('Kap');
     const suggestion = chat.getByRole('option', {name:'Kappa', exact:true});
     await suggestion.locator('img').waitFor();
-    await chat.locator('#message').press('Tab');
+    await chat.locator('#message').press('ArrowDown');
+    await chat.locator('#message').press('Enter');
     assert.equal(await chat.locator('#message').inputValue(), 'Kappa ');
+    assert.equal(await page.locator('body').getAttribute('data-sent'), null);
+    await chat.locator('#message').fill('Kap');
+    await chat.locator('#message').press('Tab');
+    await chat.locator('#message').evaluate(el => new Promise((resolve, reject) => {
+      const limit = Date.now() + 3000;
+      const check = () => el.value === 'Kappa ' ? resolve() : Date.now() > limit ? reject(Error('Tab completion timed out')) : setTimeout(check, 30);
+      check();
+    }));
     await typeAndSend(chat, 'Twitch fixture reply');
     assert.equal(await page.locator('body').getAttribute('data-sent'), 'Twitch fixture reply');
     assert.equal(await page.locator('body').getAttribute('data-replied'), 'yes');
@@ -360,7 +395,14 @@ async function typeAndSend(frame, text) {
       const replay = await replace(kickPage, url, 'Replay message');
       assert.match(await replay.locator('.stream-title > span:last-child').innerText(), /^VOD - /);
       assert.equal(await replay.locator('#send-form').isVisible(), false);
+      await chatMenu(replay, /^Search messages/);
+      await replay.locator('#find-text').fill('replay message');
+      assert.equal(await replay.locator('#find-count').textContent(), '1/1');
+      await replay.locator('#find-close').click();
       if (url.includes('kick.com/')) {
+        // The search bar closed under the pointer. Leave the log to release hover pause.
+        await replay.locator('#chat-menu-button').hover();
+        await replay.locator('#paused').waitFor({state:'hidden'});
         await kickPage.locator('#chatroom-messages').evaluate(el => {
           el.firstElementChild.dataset.index = '42';
           el.querySelector('[data-testid="message-content"]').textContent = 'Message after seek';
@@ -409,9 +451,53 @@ async function typeAndSend(frame, text) {
     const linkedIcon = chat.locator('#messages .row').filter({hasText:'Linked message'}).locator('[data-channel-icon]');
     await linkedIcon.focus();
     await chat.getByRole('tooltip').filter({hasText:'YouTube · Channel'}).getByText(linked.name, {exact:true}).waitFor();
+    const anchorKey = await chat.locator('#channel').inputValue();
+    const anchorRow = chat.locator('#messages .row').filter({hasText:'Live message'}).first();
+    const anchorId = await anchorRow.getAttribute('data-seq');
+    const linkedRow = chat.locator('#messages .row').filter({hasText:'Linked message'});
+    const linkedId = await linkedRow.getAttribute('data-seq');
+    assert.notEqual(linkedId, '1');
+    await linkedRow.locator('.name').click();
+    await chat.locator('#detail-messages').getByText('Outside retained history', {exact:false}).waitFor();
+    assert.deepEqual(await chat.locator('#detail-messages .row').evaluateAll(rows => rows.map(row => row.dataset.seq)), [linkedId, '0']);
+    await chat.locator('#detail-close').click();
+    await anchorRow.click({button:'right'});
+    await chat.locator('#message').fill('Draft in Twitch');
     await chat.locator('#channel').selectOption(linked.key);
-    await typeAndSend(chat, 'Mixed destination uses its own website');
-    assert.equal(await websiteYouTube.locator('body').getAttribute('data-sent'), 'Mixed destination uses its own website');
+    assert.equal(await chat.locator('#message').inputValue(), '');
+    assert.equal(await chat.locator('#reply').isVisible(), false);
+    await chat.locator('#message').fill('Draft in YouTube');
+    await chat.locator('#chat-menu-button').hover();
+    await chat.locator('#paused').waitFor({state:'hidden'});
+    await page.locator('#log [data-message-id="original"] [data-a-target="chat-line-message-body"]').evaluate(el =>
+      el.insertAdjacentHTML('beforeend', '<a href="https://example.org/old">example…</a>'));
+    await anchorRow.locator('a[href="https://example.org/old"]').waitFor();
+    await page.locator('#log a').first().evaluate(el => { el.href = 'https://example.org/complete'; });
+    await chat.locator('#chat-menu-button').hover();
+    await anchorRow.locator('a[href="https://example.org/complete"]').waitFor();
+    assert.equal(await anchorRow.getAttribute('data-seq'), anchorId);
+    assert.equal(await chat.locator('#messages .row').last().getAttribute('data-seq'), linkedId);
+    await chat.locator('#channel').selectOption(anchorKey);
+    assert.equal(await chat.locator('#message').inputValue(), 'Draft in Twitch');
+    assert.equal(await chat.locator('#reply').isVisible(), true);
+    await chat.locator('#channel').selectOption(linked.key);
+    assert.equal(await chat.locator('#message').inputValue(), 'Draft in YouTube');
+    // Change the destination synchronously while the trusted submit awaits the website.
+    await chat.locator('#send-form').evaluate((form, key) => form.addEventListener('submit', () => {
+      const channel = document.querySelector('#channel');
+      channel.value = key;
+      channel.dispatchEvent(new Event('change'));
+    }, {once:true}), anchorKey);
+    await chat.locator('#message').fill('Mixed destination uses its own website');
+    await chat.locator('#send').click();
+    assert.equal(await chat.locator('#message').inputValue(), 'Draft in Twitch');
+    await websiteYouTube.locator('body[data-sent="Mixed destination uses its own website"]').waitFor({state:'attached'});
+    await chat.locator('#channel').selectOption(linked.key);
+    await chat.locator('#message:enabled').waitFor();
+    assert.equal(await chat.locator('#message').inputValue(), '');
+    await chat.locator('#channel').selectOption(anchorKey);
+    assert.equal(await chat.locator('#message').inputValue(), 'Draft in Twitch');
+    assert.equal(await chat.locator('#reply').isVisible(), true);
     assert.equal(calls.filter(call => call.path === '/api/discover').length, 2);
     assert(!calls.some(call => call.path === '/api/send'));
     const mixed = await page.locator(label).getAttribute('src');
@@ -422,7 +508,7 @@ async function typeAndSend(frame, text) {
     }, mixed);
     await chat.getByText('Live message', {exact:false}).first().waitFor();
     assert.equal(await chat.getByText('Linked message', {exact:false}).count(), 0);
-    console.log('PASS: chat availability, resizable stream titles and chat modes, channel and badge previews, paged emotes, mixed chat, and live and replay behavior');
+    console.log('PASS: chat availability, titles, modes, previews, emotes, mixed replies, independent drafts, link edits, message search, live chat and replay');
   } finally {
     await context?.close();
     if (server.listening) await new Promise(resolve => server.close(resolve));

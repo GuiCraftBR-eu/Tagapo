@@ -9,6 +9,10 @@ const extension = browserMode ? globalThis.browser || globalThis.chrome : null;
 let alertIcons = {}, roleIcons = {}, browserReplay = false, hasRendered = false, mixedChat = false;
 let browserPort, browserConnected, nextRequest = 0, feedbackTimer;
 let hoverPaused = false, followOnLeave = false, heldReset = false, heldMessages = [];
+const drafts = new Map(), sending = new Map();
+let composerSource = '';
+const searchText = new WeakMap();
+let findQuery = '', findRows = [], findIndex = -1;
 let dismissAssetTooltip = () => {};
 const pendingRequests = new Map();
 if (browserMode) {
@@ -36,6 +40,8 @@ if (browserMode) {
   });
 }
 const pt = {
+  'Search messages':'Buscar mensagens', 'Previous match':'Resultado anterior', 'Next match':'Próximo resultado',
+  'Close search':'Fechar busca', 'Channel unavailable.':'Canal indisponível.',
   'Enter the six-digit code shown on your computer.':'Digite o código de seis dígitos mostrado no computador.',
   'Pairing code':'Código de pareamento', 'Connect':'Conectar',
   'Use a trusted local network. The computer must remain on with the app open.':'Use uma rede local confiável. O computador deve permanecer ligado com o app aberto.',
@@ -118,6 +124,15 @@ function translate() {
   document.documentElement.lang = language;
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
   $('message').placeholder = t('Send a message…');
+  if (browserMode) {
+    $('find-text').placeholder = t('Search messages');
+    for (const id of ['find-text','find-previous','find-next','find-close']) {
+      const element = $(id);
+      element.dataset.label ||= element.getAttribute('aria-label');
+      element.title = t(element.dataset.label);
+      element.setAttribute('aria-label', element.title);
+    }
+  }
   $('emote-search').placeholder = t(browserMode ? 'Filter emotes in this tab…' : 'Search emotes');
   $('emote-search').setAttribute('aria-label', $('emote-search').placeholder);
   $('header-resize')?.setAttribute('aria-label', t('Stream title height'));
@@ -171,6 +186,9 @@ function confirmAction(message) {
 }
 function pairView(message = '') {
   clearTimeout(timer); closeDetail();
+  drafts.clear(); sending.clear(); composerSource = ''; replySeq = 0;
+  $('message').value = ''; $('reply').hidden = true;
+  sources = []; cursor = revision = 0; $('messages').replaceChildren();
   for (const id of ['preview-dialog', 'edit-dialog', 'mod-dialog']) if ($(id).open) $(id).close();
   $('chat').hidden = true; $('pairing').hidden = false; $('pair-error').textContent = message;
 }
@@ -212,9 +230,33 @@ function content(parent, message, offset) {
   parent.append(document.createTextNode(message.text.slice(position)));
 }
 function selectChannel(key) {
-  const channel = $('channel'); if ([...channel.options].some(o => o.value === key)) channel.value = key;
+  const channel = $('channel'), input = $('message');
+  if (key && ![...channel.options].some(o => o.value === key)) {
+    notify(t('Channel unavailable.'));
+    return false;
+  }
+  channel.value = key;
+  if (key !== composerSource) {
+    if (composerSource && (input.value || replySeq)) {
+      drafts.set(composerSource, {value:input.value, start:input.selectionStart, end:input.selectionEnd,
+        seq:replySeq, label:$('reply-text').textContent});
+      if (drafts.size > 16) drafts.delete(drafts.keys().next().value);
+    }
+    composerSource = key;
+    const draft = drafts.get(key);
+    drafts.delete(key);
+    input.value = draft?.value || '';
+    if (draft) input.setSelectionRange(draft.start, draft.end);
+    replySeq = draft?.seq || 0;
+    $('reply').hidden = !replySeq;
+    $('reply-text').textContent = draft?.label || '';
+    input.disabled = $('send').disabled = sending.has(key);
+    closeEmotePicker();
+    input.dispatchEvent(new Event('input'));
+  }
   updateEditButton();
   if (browserMode) { updateAccountAvatar(); updateCharacterCount(); }
+  return !input.disabled;
 }
 function updateEditButton() {
   const source = sources.find(s => s.key === $('channel').value);
@@ -259,6 +301,11 @@ function messageRow(m, inThread = false, stripe = false) {
   const isAlert = !m.system && ['alert','member','super'].includes(m.special);
   const row = node('div', undefined, 'row' + (stripe ? ' stripe' : '') + (isAlert ? ' alert' : '') + (source ? ' ' + source.platform : '') + (m.deleted ? ' deleted' : ''));
   row.dataset.seq = String(m.seq || 0);
+  if (browserMode && !inThread) {
+    const searchable = [m.name, m.login && '@' + m.login.replace(/^@/, ''), m.deletionLabel];
+    if (!m.deleted) searchable.push(m.text, m.alert, m.reply?.name, m.reply?.text);
+    searchText.set(row, searchable.filter(Boolean).join(' ').toLowerCase());
+  }
   if (/^#[0-9a-f]{6}$/i.test(m.highlight || ''))
     row.style.backgroundColor = browserMode ? m.highlight : `color-mix(in srgb, ${m.highlight} 24%, #080808)`;
   const shownTime = browserMode ? browserMessageTime(m) : m.time;
@@ -318,7 +365,7 @@ function messageRow(m, inThread = false, stripe = false) {
     if (m.seq && source && !source.readOnly && !m.deleted && (browserMode || source.platform !== 'youtube')) {
       replyAction = () => {
         closeDetail();
-        selectChannel(m.source);
+        if (!selectChannel(m.source)) return;
         const field = $('message');
         if (source.platform === 'youtube') {
           const mention = '@' + (m.login || m.name).replace(/^@/, '') + ' ';
@@ -384,13 +431,77 @@ function updateSources(next) {
     const option = node('option', browserMode ? platform + ' · ' + source.name : source.name);
     option.value = source.key; select.append(option);
   }
-  if (old && !writable.some(source => source.key === old)) {
-    replySeq = 0; $('reply').hidden = true; closeEmotePicker();
+  select.hidden = writable.length <= 1; $('send-form').hidden = writable.length === 0;
+  selectChannel(writable.some(source => source.key === old) ? old : select.value);
+}
+function showMatch(index, center) {
+  findRows[findIndex]?.classList.remove('find-current');
+  findIndex = findRows.length ? (index + findRows.length) % findRows.length : -1;
+  const row = findRows[findIndex];
+  row?.classList.add('find-current');
+  $('find-count').textContent = findQuery ? (findIndex + 1) + '/' + findRows.length : '';
+  $('find-previous').disabled = $('find-next').disabled = !row;
+  if (center && row) {
+    const box = $('messages');
+    box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top -
+      Math.max(0, (box.clientHeight - row.offsetHeight) / 2);
+    followOnLeave = false;
   }
-  select.hidden = writable.length <= 1; $('send-form').hidden = writable.length === 0; selectChannel(old);
+}
+function refreshMatches(typing) {
+  const selected = findRows[findIndex]?.dataset.seq;
+  const previous = findIndex;
+  for (const row of findRows) row.classList.remove('find-hit', 'find-current');
+  findRows = findQuery ? [...$('messages').children].filter(row => searchText.get(row)?.includes(findQuery)) : [];
+  for (const row of findRows) row.classList.add('find-hit');
+  const retained = typing ? -1 : findRows.findIndex(row => row.dataset.seq === selected);
+  const index = retained >= 0 ? retained : typing ? 0 : Math.min(Math.max(previous, 0), findRows.length - 1);
+  showMatch(index, typing || !selected);
+}
+function setupMessageSearch() {
+  const bar = $('chat-find'), field = $('find-text');
+  function open() {
+    closeChatMenu();
+    bar.hidden = false;
+    field.focus(); field.select();
+  }
+  function close() {
+    const returnToLatest = nearLatest();
+    bar.hidden = true;
+    field.value = findQuery = '';
+    refreshMatches(true);
+    if (returnToLatest) $('messages').scrollTop = $('messages').scrollHeight;
+    if (!$('send-form').hidden) $('message').focus();
+    else $('chat-menu-button').focus();
+  }
+  $('find-messages').addEventListener('click', open);
+  $('find-previous').addEventListener('click', () => showMatch(findIndex - 1, true));
+  $('find-next').addEventListener('click', () => showMatch(findIndex + 1, true));
+  $('find-close').addEventListener('click', close);
+  field.addEventListener('input', () => {
+    findQuery = field.value.trim().toLowerCase();
+    refreshMatches(true);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.isComposing || document.querySelector('dialog[open]')) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && !event.altKey) {
+      event.preventDefault(); open();
+    } else if (!bar.hidden && (event.key === 'F3' || (event.key === 'Enter' && event.target === field))) {
+      event.preventDefault(); showMatch(findIndex + (event.shiftKey ? -1 : 1), true);
+    } else if (!bar.hidden && event.key === 'Escape' && bar.contains(event.target)) {
+      event.preventDefault(); close();
+    }
+  });
 }
 function renderMessages(messages, reset, follow) {
   const box = $('messages');
+  const searching = !!findQuery && findIndex >= 0;
+  let anchor, offset;
+  if (reset && (!follow || searching) && box.childElementCount) {
+    const top = box.getBoundingClientRect().top;
+    const row = [...box.children].find(item => item.getBoundingClientRect().bottom > top);
+    if (row) { anchor = row.dataset.seq; offset = row.getBoundingClientRect().top - top; }
+  }
   if (reset) box.replaceChildren();
   if (messages.length) {
     const rows = document.createDocumentFragment();
@@ -411,7 +522,10 @@ function renderMessages(messages, reset, follow) {
     const active = new Set([...box.children].map(row => Number(row.dataset.seq)));
     for (const seq of stripeBySeq.keys()) if (!active.has(seq)) stripeBySeq.delete(seq);
   }
-  if (follow || reset) box.scrollTop = box.scrollHeight;
+  const retained = anchor && [...box.children].find(row => row.dataset.seq === anchor);
+  if (retained) box.scrollTop += retained.getBoundingClientRect().top - box.getBoundingClientRect().top - offset;
+  else if ((follow || reset) && !searching) box.scrollTop = box.scrollHeight;
+  if (findQuery && (reset || messages.length)) refreshMatches(false);
 }
 
 function resumeBrowserLog() {
@@ -550,7 +664,7 @@ function drawUserProfile(user) {
   if (source && !source.readOnly && (user.login || user.name)) {
     const mention = node('button', t('Mention')); mention.type = 'button';
     mention.addEventListener('click', () => {
-      closeDetail(); selectChannel(source.key);
+      closeDetail(); if (!selectChannel(source.key)) return;
       const input = $('message');
       input.setRangeText('@' + (user.login || user.name).replace(/^@/, '') + ' ', input.selectionStart, input.selectionEnd, 'end');
       input.focus(); input.dispatchEvent(new Event('input'));
@@ -749,14 +863,37 @@ $('edit-form').addEventListener('submit', async event => {
   finally { $('edit-save').disabled = false; }
 });
 $('cancel-reply').addEventListener('click', () => { replySeq = 0; $('reply').hidden = true; });
-$('channel').addEventListener('change', () => { replySeq = 0; $('reply').hidden = true; closeEmotePicker(); updateEditButton(); });
+$('channel').addEventListener('change', () => selectChannel($('channel').value));
 $('send-form').addEventListener('submit', async event => {
-  event.preventDefault(); const input = $('message'), text = input.value.trim();
-  if (!text || !sources.length || input.disabled || (browserMode && !event.isTrusted)) return;
+  event.preventDefault();
+  const input = $('message'), value = input.value, text = value.trim(), source = composerSource, seq = replySeq;
+  if (!text || !source || $('channel').value !== source || input.disabled || (browserMode && !event.isTrusted)) return;
+  const token = {};
+  sending.set(source, token);
   input.disabled = true; $('send').disabled = true;
-  try { await request('/api/send', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({source:$('channel').value,text,seq:replySeq})}); input.value = ''; replySeq = 0; $('reply').hidden = true; }
+  try {
+    await request('/api/send', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({source,text,seq})});
+    if (sending.get(source) !== token) return;
+    if (composerSource === source) {
+      if (input.value === value && replySeq === seq) {
+        input.value = ''; replySeq = 0; $('reply').hidden = true;
+      }
+    } else {
+      const draft = drafts.get(source);
+      if (draft?.value === value && draft.seq === seq) drafts.delete(source);
+    }
+  }
   catch (error) { notify(error.message); }
-  finally { input.disabled = false; $('send').disabled = false; input.focus(); if (browserMode) updateCharacterCount(); }
+  finally {
+    if (sending.get(source) === token) {
+      sending.delete(source);
+      if (composerSource === source) {
+        input.disabled = false; $('send').disabled = false;
+        if (document.activeElement === document.body || document.activeElement === $('send')) input.focus();
+        if (browserMode) updateCharacterCount();
+      }
+    }
+  }
 });
 function drawPhoneEmotes() {
   const query = $('emote-search').value.toLowerCase(); $('emotes').replaceChildren();
@@ -1418,11 +1555,14 @@ function setupCompletion() {
   }
   async function load(ctx, direction = 0) {
     completion = ctx;
+    ctx.loading = true;
+    ctx.direction = direction;
     try {
       const data = await request('/api/completion?source=' + encodeURIComponent(ctx.source) + '&prefix=' + encodeURIComponent(ctx.prefix));
       if (completion !== ctx || !current(ctx)) return;
       ctx.matches = Array.isArray(data.suggestions) ? data.suggestions : (data.matches || []).map(name => ({name}));
-      if (direction && ctx.matches.length) apply(direction > 0 ? 0 : ctx.matches.length - 1);
+      ctx.loading = false;
+      if (ctx.direction && ctx.matches.length) apply(ctx.direction > 0 ? 0 : ctx.matches.length - 1);
       else render();
     } catch (_) { if (completion === ctx) hide(); }
   }
@@ -1444,7 +1584,12 @@ function setupCompletion() {
   field.addEventListener('keydown', event => {
     if (event.isComposing) return;
     if (event.key === 'Escape' && !list.hidden) { event.preventDefault(); hide(); return; }
-    if (event.key === 'Enter') { hide(); return; }
+    if (event.key === 'Enter') {
+      if (current(completion) && completion.navigated && !completion.applied && !list.hidden) {
+        event.preventDefault(); apply(completion.index);
+      }
+      hide(); return;
+    }
     if (['ArrowUp','ArrowDown'].includes(event.key) && current(completion) && completion.matches.length && !list.hidden) {
       event.preventDefault();
       const count = completion.matches.length;
@@ -1456,6 +1601,7 @@ function setupCompletion() {
     const direction = event.shiftKey ? -1 : 1;
     if (current(completion)) {
       const count = completion.matches.length;
+      if (completion.loading) { event.preventDefault(); completion.direction = direction; return; }
       if (!count) return;
       event.preventDefault();
       apply(completion.applied ? (completion.index + direction + count) % count :
@@ -1478,6 +1624,7 @@ if (browserMode) {
     1, 1, () => headerLines, setHeaderLines);
   setupLineResize(modeHandle, [modeHandle], () => [$('status')], 0, -1, () => chatModeLines, setChatModeLines);
   setupAssetHover();
+  setupMessageSearch();
   $('chat-menu').prepend($('edit-channel'));
   $('chat-menu-button').addEventListener('click', () => {
     const open = $('chat-menu').hidden;
@@ -1510,6 +1657,10 @@ if (browserMode) {
     messages.scrollTop += event.deltaY * unit * appearance.scroll_multiplier;
   }, {passive:false});
   messages.addEventListener('pointerleave', resumeBrowserLog);
+  messages.addEventListener('pointercancel', resumeBrowserLog);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) resumeBrowserLog();
+  });
   $('latest').addEventListener('click', () => { messages.scrollTop = messages.scrollHeight; if (hoverPaused) followOnLeave = true; });
   $('messages').addEventListener('scroll', () => { $('latest').hidden = nearLatest(); });
   $('related-title').dataset.i18n = 'Live channels'; $('related-search').dataset.i18n = 'Search again';

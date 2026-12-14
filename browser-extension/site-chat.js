@@ -57,6 +57,12 @@
   const stamp = () => new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
   const loggedOut = 'Sign in on the website to chat.';
   let root, source, observer, dirty = true, seek = -1, seq = 0, revision = Date.now();
+  const logId = revision;
+  const changedRows = new WeakSet();
+  const twitchParts = '.text-fragment, .link-fragment, .chat-line__message--emote, [data-a-target="chat-message-text"]';
+  function twitchFragments(element) {
+    return [...element.querySelectorAll(twitchParts)].filter(node => !node.parentElement?.closest(twitchParts));
+  }
   let busy = false, nextElementId = 0;
   const messages = new Map(), ids = new Map(), elementIds = new WeakMap(), emotes = new Map();
   const publicProfiles = new Map();
@@ -108,7 +114,11 @@
     function read(node) {
       if (value.length >= 1000) return;
       if (node.nodeType === Node.TEXT_NODE) { value += node.textContent.slice(0, 1000 - value.length); return; }
-      if (node.nodeType !== Node.ELEMENT_NODE || node.hidden || node.matches('svg, script, style, button, .tooltip')) return;
+      if (node.nodeType !== Node.ELEMENT_NODE || node.hidden || node.matches('svg, script, style, .tooltip')) return;
+      if (node.matches('button')) {
+        node.querySelectorAll('img.chat-line__message--emote, img[data-a-target="emote-name"], [data-emote-name] img').forEach(read);
+        return;
+      }
       if (node.matches('br')) { value += '\n'; return; }
       if (node.matches('img')) {
         const name = (node.alt || node.title || node.closest('[data-emote-name]')?.dataset.emoteName || '').trim().slice(0, 100);
@@ -148,9 +158,7 @@
       twitch: '[data-a-target="chat-line-message-body"], [data-test-selector="chat-line-message-body"], .video-chat__message-body, .chat-line__message-body',
       kick: '[data-testid="message-content"], span[class*="font-normal"][class*="leading-"]'
     }[platform]);
-    const parts = container ? [container] : platform === 'twitch' ?
-      [...element.querySelectorAll('.text-fragment, .link-fragment, .chat-line__message--emote, [data-a-target="chat-message-text"]')]
-        .filter(node => !node.parentElement?.closest('.text-fragment, .link-fragment, .chat-line__message--emote, [data-a-target="chat-message-text"]')) : [];
+    const parts = container ? [container] : platform === 'twitch' ? twitchFragments(element) : [];
     const body = fragments(parts);
     const badges = [...element.querySelectorAll({
       youtube: 'yt-live-chat-author-badge-renderer img, #chat-badges img',
@@ -192,9 +200,16 @@
       resetLog();
       if (changedChannel) { emotes.clear(); publicProfiles.clear(); }
       if (root) {
-        observer = new MutationObserver(() => { dirty = true; });
+        observer = new MutationObserver(records => {
+          for (const record of records) {
+            const target = record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement;
+            const row = target?.closest(rowSelector);
+            if (row) changedRows.add(row);
+            if (row || record.type === 'childList') dirty = true;
+          }
+        });
         observer.observe(root, {childList:true, subtree:true, characterData:true, attributes:true,
-          attributeFilter:['src','is-deleted','data-index','data-message-id']});
+          attributeFilter:['src','srcset','alt','href','title','class','hidden','is-deleted','data-index','data-message-id','id']});
       }
     }
     if (!root || !dirty) return;
@@ -207,16 +222,19 @@
       elementIds.set(element, id);
       replayIds?.add(id);
       const old = messages.get(ids.get(id));
-      const images = [...element.getElementsByTagName('img')].map(item => item.currentSrc || item.src).join('\n');
-      const deleted = element.hasAttribute('is-deleted') || element.classList.contains('chat-line__message--deleted');
-      if (old && old.element === element && old.content === element.textContent && old.deleted === deleted && old.images === images) continue;
+      // An active log can have hundreds of rows. Only parse nodes touched since the last poll.
+      if (old?.element === element && !changedRows.has(element)) continue;
+      changedRows.delete(element);
       const record = message(element);
-      if (!record) continue;
+      if (!record) {
+        if (old) { messages.delete(old.value.seq); ids.delete(id); revision++; }
+        continue;
+      }
       const number = old?.value.seq || ++seq;
       const value = {...record, time:record.time || old?.value.time || (info.replay ? '' : stamp()), source:info.key, seq:number};
       if (old && JSON.stringify(old.value) !== JSON.stringify(value)) revision++;
       ids.set(id, number);
-      messages.set(number, {id, element, value, content:element.textContent, deleted, images});
+      messages.set(number, {id, element, value});
     }
     if (replayIds) {
       for (const [number, row] of messages) {
@@ -236,12 +254,13 @@
   function pinned(key) {
     const body = document.querySelector(platform === 'youtube' ?
       'yt-live-chat-banner-renderer #contents #message, yt-live-chat-banner-renderer #content #message' :
-      platform === 'kick' ? '[data-testid="pinned-message-content"]' : '.pinned-message .text-fragment');
+      platform === 'kick' ? '[data-testid="pinned-message-content"]' : '.pinned-message');
     if (!body) return [];
-    const value = fragments([body]);
+    const content = platform === 'twitch' ? body.querySelector('[data-a-target="chat-line-message-body"], .chat-line__message-body') : body;
+    const value = fragments(content ? [content] : twitchFragments(body));
     if (!value.text) return [];
     const wrapper = body.closest('yt-live-chat-banner-renderer, [data-testid="pinned-message-modal"], .pinned-message');
-    return [{kind:'pin', source:key, text:value.text, body:value, name:text(wrapper?.querySelector('#author-name, [data-testid="sent-by"] button'),100)}];
+    return [{kind:'pin', source:key, text:value.text, body:value, name:text(wrapper?.querySelector('#author-name, [data-testid="sent-by"] button, [data-a-target="chat-message-username"]'),100)}];
   }
 
   function catalog(prefix) {
@@ -424,7 +443,7 @@
       const cursor = Number(info.after) || 0;
       const reset = revision !== Number(info.revision) || cursor > seq;
       const readOnly = replay || !chatEditor();
-      return ok({ready:!!root, reset, revision, after:seq, readOnly,
+      return ok({ready:!!root, reset, revision, logId, after:seq, readOnly,
         restriction:!replay && readOnly && platform === 'youtube' ? youtubeRestriction() : '',
         messages:[...messages.values()].filter(row => reset || row.value.seq > cursor).map(row => row.value),
         panels:replay ? [] : pinned(key)});

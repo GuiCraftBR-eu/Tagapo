@@ -226,6 +226,9 @@ class NativeTests : public QObject {
     void mixedChannelLogosAndPreviews();
     void sendLocksInputAndKeepsHistory();
     void pickerStaysOpenForMultipleEmotes();
+    void mixedDraftsAndReplies();
+    void liveSearchNavigation();
+    void youtubeChatOnlyInPopout();
     void mentionsOpenCorrectUserHistory();
     void youtubeChannelAvatarFromOwnerMessage();
     void youtubeStructuredMentionAndChannelAvatar();

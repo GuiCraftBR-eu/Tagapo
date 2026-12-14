@@ -78,6 +78,8 @@ void NativeTests::completionPopupPreservesTextAndTarget() {
     QTRY_VERIFY(pane->input->suggestionPopup->isVisible());
     QCOMPARE(pane->input->suggestionPopup->item(0)->text(), "@twitchuser");
     pane->target->setCurrentIndex(1);
+    QVERIFY(pane->input->text().isEmpty());
+    pane->input->setText("@");
     QTRY_VERIFY(pane->input->suggestionPopup->isVisible());
     QCOMPARE(pane->input->suggestionPopup->item(0)->text(), "@youtubeuser");
     pane->input->clearFocus();

@@ -1,5 +1,7 @@
 #include "native_tests.hpp"
 #include "vod.hpp"
+#include <QShortcut>
+#include <algorithm>
 
 void NativeTests::similarChannelNumberVariants() {
     auto *source = app->hub.source("twitch", "cellbit");
@@ -141,6 +143,15 @@ void NativeTests::popupEnterSendsWithoutOpeningEmotes() {
         app->openPopup(workspace->focusedPane, overlay);
         auto popup = app->popupWindows.last(); QVERIFY(popup);
         auto *pane = popup->findChild<Pane *>(); QVERIFY(pane);
+        const auto shortcuts = popup->findChildren<QShortcut *>();
+        auto find = std::find_if(shortcuts.cbegin(), shortcuts.cend(), [](QShortcut *s) {
+            return s->key() == QKeySequence(QKeySequence::Find);
+        });
+        QVERIFY(find != shortcuts.cend());
+        emit (*find)->activated();
+        QVERIFY(!pane->searchBar->isHidden());
+        QTest::keyClick(pane->searchInput, Qt::Key_Escape);
+        QVERIFY(pane->searchBar->isHidden());
         QSignalSpy emoteClicks(pane->emoteButton, &QPushButton::clicked);
         int sent = 0; BytesCallback pending;
         app->net.transport = [&](QUrl url, QByteArray method, QByteArray, QMap<QByteArray, QByteArray>, BytesCallback done) {

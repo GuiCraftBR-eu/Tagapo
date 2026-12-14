@@ -1685,6 +1685,8 @@ void MainWindow::openPopup(Pane *sourcePane, bool overlay) {
     auto *closeShortcut = new QShortcut(QKeySequence::Close, dialog);
     connect(closeShortcut, &QShortcut::activated, dialog, &QDialog::close);
     auto *pane = new Pane(&hub, sources, dialog);
+    auto *findShortcut = new QShortcut(QKeySequence::Find, dialog);
+    connect(findShortcut, &QShortcut::activated, pane, &Pane::showSearch);
     pane->filter = sourcePane->filter;
     pane->view->messageCap = sourcePane->view->messageCap;
     pane->reload();

@@ -30,6 +30,9 @@ void NativeTests::mixedRightClickAndYoutubeMentions() {
     QTest::mousePress(view->viewport(), Qt::RightButton, Qt::NoModifier, twitchPos);
     QCOMPARE(replies.size(), 1); QCOMPARE(pane->target->currentData().toString(), twitch->key); QCOMPARE(pane->reply.id, tw.id);
     QTest::mouseRelease(view->viewport(), Qt::RightButton, Qt::NoModifier, twitchPos);
+    QVERIFY(pane->input->text().isEmpty());
+    pane->selectMessageSource(yt);
+    QCOMPARE(pane->input->text(), QString("@DisplayName "));
     pane->input->clear(); yt.name = "Display Name"; pane->mentionUser(yt);
     QCOMPARE(pane->input->text(), QString("@Display Name "));
     QVERIFY(pane->reply.id.isEmpty());

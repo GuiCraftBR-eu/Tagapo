@@ -144,7 +144,7 @@ class Source : public QObject {
     void kickRefreshChatModes();
     void kickCheckRole();
     void youtubeConnect();
-    void youtubePopout(QJsonObject chat, QJsonObject config);
+    void youtubePopout(QJsonObject chat, QJsonObject config, bool watchChecked);
     void youtubePoll();
     void youtubeActions(const QJsonArray &actions, bool historical = false);
     void queueYoutubeMessages(const QVector<Message> &messages);

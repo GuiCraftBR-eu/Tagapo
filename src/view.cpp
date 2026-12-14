@@ -208,6 +208,7 @@ void ChatView::setMessages(QVector<Message> list) {
         heights << estimate(m);
     }
     trim();
+    if (!query.isEmpty()) rebuildSearch();
     refreshHighlights();
     QSet<qint64> retained;
     for (const auto &m : messages) retained.insert(m.seq);
@@ -250,6 +251,19 @@ void ChatView::append(Message m) {
         rowStripes.insert(m.seq, !messages.isEmpty() && !rowStripes.value(messages.last().seq));
     }
     const int oldCount = messages.size();
+    if (!query.isEmpty()) {
+        const int previous = searchIndex;
+        const int count = searchMatches.size();
+        if (matchesSearch(m)) searchMatches.append(m.seq);
+        for (int i = 0; i < oldCount + 1 - messageCap && !searchMatches.isEmpty(); ++i) {
+            if (messages[i].seq != searchMatches.first()) continue;
+            searchMatches.removeFirst();
+            --searchIndex;
+        }
+        searchIndex = searchMatches.isEmpty() ? -1 : qMax(0, searchIndex);
+        if (count != searchMatches.size() || previous != searchIndex)
+            emit searchChanged(searchIndex + 1, searchMatches.size());
+    }
     messages << m;
     heights << estimate(m);
     highlightColors << highlight(m, *hub->cfg, hub->accounts->names());
@@ -334,6 +348,7 @@ void ChatView::refreshHighlights() {
 }
 
 void ChatView::invalidate() {
+    if (!query.isEmpty()) rebuildSearch();
     if (!streamPreviewSource) hideEmoteTooltip();
     int top = rowAt(verticalScrollBar()->value()), delta = verticalScrollBar()->value() - offsets.value(top);
     documents.clear();
@@ -962,6 +977,13 @@ void ChatView::paintEvent(QPaintEvent *) {
                              ? QColor("#0e0e0e") : QColor(Qt::black);
         }
         painter.fillRect(rect, background);
+        if (searchIndex >= 0 && searchMatches.at(searchIndex) == messages[i].seq) {
+            painter.fillRect(rect, QColor(65, 158, 234, 46));
+            painter.save();
+            painter.setPen(QColor("#5ac5ff"));
+            painter.drawRect(rect.adjusted(0, 0, -1, -1));
+            painter.restore();
+        }
         if (!messages[i].system && (messages[i].special == "alert" || messages[i].special == "member" ||
                                     messages[i].special == "super")) {
             auto *origin = hub->sources.value(messages[i].source);
@@ -1618,37 +1640,48 @@ void ChatView::jumpRow(int row) {
     viewport()->update();
 }
 
+bool ChatView::matchesSearch(const Message &m) const {
+    auto contains = [this](const QString &value) { return value.contains(query, Qt::CaseInsensitive); };
+    if (contains(m.name) || (!m.login.isEmpty() && contains('@' + stripAt(m.login))) ||
+        contains(visibleMessageText(m, *hub->cfg))) return true;
+    if (m.deleted && !hub->cfg->data["show_deleted_messages"].toBool()) return false;
+    return (!m.reply.isEmpty() && (contains(str(m.reply["name"])) || contains(str(m.reply["text"])))) ||
+           (!m.alertText.isEmpty() && contains(visibleAlertText(m, *hub->cfg)));
+}
+
+void ChatView::rebuildSearch() {
+    const qint64 selected = searchMatches.value(searchIndex);
+    searchMatches.clear();
+    if (!query.isEmpty()) {
+        for (const auto &message : messages)
+            if (matchesSearch(message)) searchMatches.append(message.seq);
+    }
+    searchIndex = searchMatches.isEmpty() ? -1 : qMax(0, int(searchMatches.indexOf(selected)));
+    emit searchChanged(searchIndex + 1, searchMatches.size());
+}
+
 int ChatView::search(const QString &text, int step) {
-    QString old = query;
-    query = text;
-    if (old != query) {
+    const bool changed = query != text.trimmed();
+    if (changed) {
+        query = text.trimmed();
         documents.clear();
+        documentUse.clear();
         details.clear();
+        searchIndex = -1;
+        rebuildSearch();
     }
-    QVector<int> found;
-    for (int i = 0; i < messages.size(); ++i) {
-        if ((messages[i].name + ' ' + messages[i].text + ' ' + str(messages[i].reply["text"]))
-                .contains(query, Qt::CaseInsensitive) &&
-            !query.isEmpty()) {
-            found << i;
+    const int count = searchMatches.size();
+    if (count && (step || changed)) {
+        if (step) {
+            searchIndex = (searchIndex + count + (step > 0 ? 1 : -1)) % count;
+            emit searchChanged(searchIndex + 1, count);
         }
-    }
-    if (!found.isEmpty() && step) {
-        int current = rowAt(verticalScrollBar()->value());
-        auto it = std::lower_bound(found.begin(), found.end(), current);
-        int n = int(it - found.begin()) + (step > 0 ? 1 : -1);
-        if (n < 0) {
-            n = found.size() - 1;
-        }
-        if (n >= found.size()) {
-            n = 0;
-        }
-        jumpRow(found[n]);
-    } else if (!found.isEmpty() && old != query) {
-        jumpRow(found[0]);
+        const auto selected = searchMatches.at(searchIndex);
+        const auto it = std::find_if(messages.cbegin(), messages.cend(), [selected](const auto &m) { return m.seq == selected; });
+        if (it != messages.cend()) jumpRow(int(it - messages.cbegin()));
     }
     viewport()->update();
-    return found.size();
+    return count;
 }
 
 Composer::Composer(Images *imageCache, QWidget *parent) : QLineEdit(parent), images(imageCache) {
@@ -2078,12 +2111,18 @@ Pane::Pane(Hub *h, QList<Source *> list, QWidget *p, bool isDetached)
     searchInput = new QLineEdit(searchBar);
     searchInput->setPlaceholderText(hub->cfg->T("Search messages…"));
     searchInput->setClearButtonEnabled(true);
+    searchInput->installEventFilter(this);
     searchCount = new QLabel(searchBar);
     auto *previous = new QToolButton(searchBar);
+    previous->setToolTip(hub->cfg->T("Previous match") + " (Shift+Enter)");
+    previous->setEnabled(false);
     previous->setText("↑");
     auto *next = new QToolButton(searchBar);
+    next->setToolTip(hub->cfg->T("Next match") + " (Enter)");
+    next->setEnabled(false);
     next->setText("↓");
     auto *closeSearch = new QToolButton(searchBar);
+    closeSearch->setToolTip(hub->cfg->T("Close search") + " (Esc)");
     closeSearch->setText("×");
     searchLayout->addWidget(searchInput, 1);
     searchLayout->addWidget(searchCount);
@@ -2232,12 +2271,10 @@ Pane::Pane(Hub *h, QList<Source *> list, QWidget *p, bool isDetached)
         }
     });
     connect(target, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, updateCount] {
+        switchComposer();
         updateCount(input->text());
         input->hideSuggestions();
         input->scheduleSuggestions();
-        if (!detached) {
-            cancelReply();
-        }
         auto s = targetSource();
         sendButton->setText(hub->cfg->T(s && s->platform == "youtube" ? "Send · 20" : "Send"));
     });
@@ -2261,8 +2298,12 @@ Pane::Pane(Hub *h, QList<Source *> list, QWidget *p, bool isDetached)
         });
     });
     connect(hub->accounts, &Accounts::changed, this, &Pane::refreshModeration);
-    connect(searchInput, &QLineEdit::textChanged, this,
-            [this](const QString &s) { searchCount->setText(QString::number(view->search(s))); });
+    connect(view, &ChatView::searchChanged, this, [this, previous, next](int current, int total) {
+        searchCount->setText(view->query.isEmpty() ? QString() : QString("%1/%2").arg(current).arg(total));
+        previous->setEnabled(total > 0);
+        next->setEnabled(total > 0);
+    });
+    connect(searchInput, &QLineEdit::textChanged, this, [this](const QString &s) { view->search(s); });
     connect(previous, &QToolButton::clicked, this, [this] { view->search(searchInput->text(), -1); });
     connect(next, &QToolButton::clicked, this, [this] { view->search(searchInput->text(), 1); });
     connect(closeSearch, &QToolButton::clicked, this, [this] {
@@ -2331,13 +2372,30 @@ QString Pane::key() const {
     return sources.size() == 1 && sources[0] ? sources[0]->key : "mix:" + uid;
 }
 
-void Pane::setSources(QList<Source *> list) {
-    if (sending) {
-        ++sendEpoch;
-        sending = false;
-        input->setReadOnly(false);
-        sendButton->setEnabled(true);
+void Pane::switchComposer() {
+    const auto next = target->currentData().toString();
+    if (next == composerKey) return;
+    if (!composerKey.isEmpty() && (!input->text().isEmpty() || !reply.id.isEmpty() || !input->sentHistory.isEmpty())) {
+        drafts.insert(composerKey, {input->text(), input->cursorPosition(), reply, input->sentHistory});
     }
+    composerKey = next;
+    const auto draft = drafts.take(next);
+    input->sentHistory = draft.history;
+    input->historyIndex = -1;
+    input->historyDraft.clear();
+    input->setText(draft.text);
+    input->setCursorPosition(draft.cursor);
+    sending = pendingSends.contains(next);
+    input->setReadOnly(sending);
+    sendButton->setEnabled(!sending);
+    if (!detached) {
+        reply = draft.reply;
+        updateReplyBar();
+    }
+}
+
+void Pane::setSources(QList<Source *> list) {
+    QSignalBlocker blockTarget(target);
     for (auto source : sources) {
         if (source) {
             disconnect(source, nullptr, this, nullptr);
@@ -2372,16 +2430,28 @@ void Pane::setSources(QList<Source *> list) {
         connect(s, &Source::hypeChanged, this, [this, s] { refreshHype(s); });
         connect(s, &Source::chatModesChanged, this, &Pane::refreshChatModes);
         connect(s, &Source::permissionsChanged, this, &Pane::refreshModeration);
-        connect(s, &Source::redacted, this, [this](QJsonObject target) {
-            if (detached || reply.id.isEmpty()) {
-                return;
-            }
-            if (target["all"].toBool() || str(target["message_id"]) == reply.id ||
-                (!str(target["user_id"]).isEmpty() && str(target["user_id"]) == reply.uid) ||
-                (!str(target["user_login"]).isEmpty() && stripAt(str(target["user_login"])) == stripAt(reply.login))) {
-                cancelReply();
-            }
+        connect(s, &Source::redacted, this, [this, s](QJsonObject target) {
+            if (detached) return;
+            auto matches = [&](const Message &m) {
+                return !m.id.isEmpty() && m.source == s->key &&
+                       (target["all"].toBool() || str(target["message_id"]) == m.id ||
+                        (!str(target["user_id"]).isEmpty() && str(target["user_id"]) == m.uid) ||
+                        (!str(target["user_login"]).isEmpty() && stripAt(str(target["user_login"])) == stripAt(m.login)));
+            };
+            if (matches(reply)) cancelReply();
+            auto draft = drafts.find(s->key);
+            if (draft != drafts.end() && matches(draft->reply)) draft->reply = Message();
         });
+    }
+    const int preferred = target->findData(composerKey);
+    target->setCurrentIndex(-1);
+    blockTarget.unblock();
+    if (target->count()) target->setCurrentIndex(qMax(0, preferred));
+    else switchComposer();
+    // Keep per-destination state bounded even as streams are replaced in a long-running pane.
+    for (auto it = drafts.begin(); it != drafts.end() && drafts.size() > 16;) {
+        if (target->findData(it.key()) < 0 && !pendingSends.contains(it.key())) it = drafts.erase(it);
+        else ++it;
     }
     target->setVisible(!detached && target->count() > 1);
     composer->setVisible(target->count() > 0);
@@ -2835,14 +2905,11 @@ void Pane::refresh() {
     filterButton->setToolTip(hub->cfg->T("Filters are active. Click to review them."));
     filterButton->setVisible(hasFilter && !detached);
     input->setPlaceholderText(hub->cfg->T("Send a message…"));
-    sendButton->setText(hub->cfg->T("Send"));
+    const auto *destination = targetSource();
+    sendButton->setText(hub->cfg->T(destination && destination->platform == "youtube" ? "Send · 20" : "Send"));
     searchInput->setPlaceholderText(hub->cfg->T("Search messages…"));
     view->latest->setText(hub->cfg->T("↓ Latest"));
-    if (!reply.id.isEmpty()) {
-        replyLabel->setText(hub->cfg->T(
-            "Replying to @{name}: {body}",
-            {{"name", reply.login.isEmpty() ? reply.name : reply.login}, {"body", reply.text.left(120)}}));
-    }
+    updateReplyBar();
     QStringList titles, fullTitles;
     for (auto source : sources) if (source) {
         const auto title = paneStreamTitle(source, *hub->cfg);
@@ -2945,33 +3012,40 @@ void Pane::incoming(Source *s, Message m) {
 
 void Pane::send() {
     auto *s = targetSource();
-    if (!s || sending || input->text().trimmed().isEmpty()) {
+    if (!s || s->key != composerKey || sending || input->text().trimmed().isEmpty() ||
+        (!reply.id.isEmpty() && !reply.source.isEmpty() && reply.source != s->key)) {
         return;
     }
     QString text = input->text();
     sending = true;
     const auto epoch = ++sendEpoch;
+    pendingSends.insert(composerKey, epoch);
     input->hideSuggestions();
     input->setReadOnly(true);
     sendButton->setEnabled(false);
     QPointer<Pane> self(this);
-    hub->send(s, text, reply, [self, text, epoch](QJsonObject, QString error) {
-        if (!self || self->sendEpoch != epoch) {
-            return;
+    hub->send(s, text, reply, [self, text, epoch, key = composerKey, replyId = reply.id](QJsonObject, QString error) {
+        if (!self || self->pendingSends.value(key) != epoch) return;
+        self->pendingSends.remove(key);
+        if (self->composerKey == key) {
+            self->sending = false;
+            self->input->setReadOnly(false);
+            self->sendButton->setEnabled(true);
         }
-        self->sending = false;
-        self->input->setReadOnly(false);
-        self->sendButton->setEnabled(true);
         if (!error.isEmpty()) {
             QMessageBox::warning(self, self->hub->cfg->T("Send message"), self->hub->cfg->T(error));
             return;
         }
-        self->input->recordSent(text);
-        if (self->input->text() == text) {
-            self->input->clear();
-        }
-        if (!self->detached) {
-            self->cancelReply();
+        if (self->composerKey == key) {
+            self->input->recordSent(text);
+            if (self->input->text() == text) self->input->clear();
+            if (!self->detached && self->reply.id == replyId) self->cancelReply();
+        } else {
+            auto &draft = self->drafts[key];
+            draft.history.append(text);
+            if (draft.history.size() > 200) draft.history.removeFirst();
+            if (draft.text == text) { draft.text.clear(); draft.cursor = 0; }
+            if (draft.reply.id == replyId) draft.reply = Message();
         }
     });
 }
@@ -2981,13 +3055,20 @@ void Pane::startReply(Message m) {
     if (!s || s->isVod || (s->platform != "twitch" && s->platform != "kick") || m.id.isEmpty() || m.deleted) {
         return;
     }
-    target->setCurrentIndex(target->findData(s->key));
+    const int index = target->findData(s->key);
+    if (index < 0 || pendingSends.contains(s->key)) return;
+    target->setCurrentIndex(index);
     reply = m;
+    updateReplyBar();
+    input->setFocus();
+}
+
+void Pane::updateReplyBar() {
+    replyBar->setVisible(!detached && !reply.id.isEmpty());
+    if (reply.id.isEmpty()) { replyLabel->clear(); return; }
     replyLabel->setText(
         hub->cfg->T("Replying to @{name}: {body}",
-                    {{"name", m.login.isEmpty() ? m.name : m.login}, {"body", m.text.left(120)}}));
-    replyBar->setVisible(!detached);
-    input->setFocus();
+                    {{"name", reply.login.isEmpty() ? reply.name : reply.login}, {"body", reply.text.left(120)}}));
 }
 
 void Pane::selectMessageSource(const Message &message) {
@@ -2997,7 +3078,8 @@ void Pane::selectMessageSource(const Message &message) {
 
 void Pane::mentionUser(Message message) {
     auto *source = hub->sources.value(message.source);
-    if (!source || source->isVod || message.system || message.deleted) return;
+    if (!source || source->isVod || message.system || message.deleted || target->findData(message.source) < 0 ||
+        pendingSends.contains(message.source)) return;
     selectMessageSource(message);
     QString name = (source->platform == "youtube" || message.login.isEmpty() ? message.name : message.login).trimmed();
     while (name.startsWith('@')) name.remove(0, 1);
@@ -3020,6 +3102,19 @@ void Pane::showSearch() {
 }
 
 bool Pane::eventFilter(QObject *object, QEvent *event) {
+    if (object == searchInput && event->type() == QEvent::KeyPress) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Escape) {
+            searchBar->hide();
+            searchInput->clear();
+            view->setFocus();
+            return true;
+        }
+        if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter || key->key() == Qt::Key_F3) {
+            view->search(searchInput->text(), key->modifiers().testFlag(Qt::ShiftModifier) ? -1 : 1);
+            return true;
+        }
+    }
     if (object == chatModesResize) {
         const int lineHeight = qMax(1, QFontMetrics(chatModesLabel->font()).lineSpacing());
         const auto visibleLines = [this, lineHeight] {

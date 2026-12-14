@@ -44,7 +44,7 @@ static QString continuationOf(const QJsonObject &chat, int *wait = nullptr) {
     return {};
 }
 
-static QJsonObject metadata(const QString &html, const QString &id, QString *error) {
+static QJsonObject metadata(const QString &html, const QString &id, QString *error, QJsonObject *chat = nullptr) {
     auto p = embeddedJson(html, "ytInitialPlayerResponse"), d = p["videoDetails"].toObject();
     if (d.isEmpty() || str(d["videoId"]) != id) {
         *error = textOf(at(p, {"playabilityStatus", "reason"}));
@@ -53,11 +53,14 @@ static QJsonObject metadata(const QString &html, const QString &id, QString *err
         }
         return {};
     }
-    bool live = d["isLive"].toBool();
+    const bool live = d["isLive"].toBool() ||
+        at(p, {"microformat", "playerMicroformatRenderer", "liveBroadcastDetails", "isLiveNow"}).toBool();
     qint64 viewers = -1;
     QString avatar;
     auto data = embeddedJson(html, "ytInitialData");
     walk(data, [&](const QJsonObject &node) {
+        if (chat && chat->isEmpty() && node.contains("liveChatRenderer"))
+            *chat = node["liveChatRenderer"].toObject();
         const auto owner = node["videoOwnerRenderer"].toObject();
         if (!owner.isEmpty() && avatar.isEmpty()) {
             const auto ownerId = str(at(owner, {"navigationEndpoint", "browseEndpoint", "browseId"}));
@@ -280,7 +283,7 @@ void Source::reconnect() {
                    !str(at(context, {"client", "clientVersion"})).isEmpty()) {
             // Reopen this video's popout directly, without looking up the channel's current live stream.
             requesting = true;
-            youtubePopout({}, {{"INNERTUBE_CONTEXT", context}});
+            youtubePopout({}, {{"INNERTUBE_CONTEXT", context}}, false);
         } else {
             youtubeConnect();
         }
@@ -1271,7 +1274,8 @@ void Source::youtubeConnect() {
             }
             const auto html = QString::fromUtf8(bytes);
             QString metadataError;
-            auto info = metadata(html, self->id, &metadataError);
+            QJsonObject chat;
+            auto info = metadata(html, self->id, &metadataError, &chat);
             if (!metadataError.isEmpty()) {
                 self->youtubeError(metadataError, 60000);
                 return;
@@ -1281,18 +1285,13 @@ void Source::youtubeConnect() {
             emit self->changed();
             emit self->hub->sourceChanged(self);
             self->loadEmotes(str(info["channel_id"]));
-            QJsonObject chat;
-            walk(embeddedJson(html, "ytInitialData"), [&](const QJsonObject &n) {
-                if (n.contains("liveChatRenderer")) {
-                    chat = n["liveChatRenderer"].toObject();
-                }
-            });
-            if (chat.isEmpty()) {
+            // YouTube sometimes loads chat only in the live_chat frame.
+            if (chat.isEmpty() && !info["live"].toBool()) {
                 self->youtubeError(
                     "No active live chat. The broadcast is offline, ended, or chat is disabled.", 60000);
                 return;
             }
-            self->youtubePopout(chat, configOf(html));
+            self->youtubePopout(chat, configOf(html), true);
         },
         "GET", {},
         {{"User-Agent",
@@ -1300,12 +1299,12 @@ void Source::youtubeConnect() {
         16 * 1024 * 1024, Network::DefaultTimeoutMs, Network::Lane::YouTubeRead);
 }
 
-void Source::youtubePopout(QJsonObject chat, QJsonObject config) {
+void Source::youtubePopout(QJsonObject chat, QJsonObject config, bool watchChecked) {
     QPointer<Source> self(this);
     const auto epoch = generation;
     hub->net->bytes(
         Network::query("https://www.youtube.com/live_chat", {{"v", id}, {"is_popout", "1"}}),
-        [self, chat, config, epoch](QByteArray bytes, QString error) mutable {
+        [self, chat, config, epoch, watchChecked](QByteArray bytes, QString error) mutable {
             if (!self || self->closed || self->generation != epoch) {
                 return;
             }
@@ -1319,7 +1318,11 @@ void Source::youtubePopout(QJsonObject chat, QJsonObject config) {
             if (!full.isEmpty()) {
                 chat = full;
             } else if (chat.isEmpty()) {
-                // Some broadcasts need the watch page to supply the initial chat renderer.
+                // A direct reconnect may need the watch page. Never loop if both pages lack chat.
+                if (watchChecked) {
+                    self->youtubeError("No active live chat. The broadcast is offline, ended, or chat is disabled.", 60000);
+                    return;
+                }
                 self->requesting = false;
                 self->youtubeConnect();
                 return;

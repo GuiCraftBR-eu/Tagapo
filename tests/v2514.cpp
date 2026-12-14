@@ -71,6 +71,36 @@ void NativeTests::youtubeChatCookiesAreIsolated() {
     QVERIFY(!requests.value("youtube").contains("PREF=private-setting"));
 }
 
+void NativeTests::youtubeChatOnlyInPopout() {
+    auto *source = app->hub.source("youtube", "abcdefghijk");
+    int watches = 0, popouts = 0;
+    app->net.transport = [&](QUrl url, QByteArray, QByteArray, QMap<QByteArray, QByteArray>, BytesCallback done) {
+        if (url.host() != "www.youtube.com") { done({}, "fixture"); return; }
+        QCOMPARE(QUrlQuery(url).queryItemValue("v"), source->id);
+        if (url.path() == "/watch") {
+            ++watches;
+            done(R"html(ytInitialPlayerResponse = {"videoDetails":{"videoId":"abcdefghijk","isLive":true}}; ytInitialData = {}; ytcfg.set({"INNERTUBE_CONTEXT":{"client":{"clientVersion":"1"}}});)html", {});
+        } else if (url.path() == "/live_chat") {
+            ++popouts;
+            if (popouts == 1)
+                done(R"(ytInitialData = {"contents":{"liveChatRenderer":{"continuations":[{"timedContinuationData":{"continuation":"from-popout","timeoutMs":5000}}]}}};)", {});
+            else done("ytInitialData = {};", {});
+        } else done({}, "fixture");
+    };
+    app->hub.testMode = false;
+    source->reconnect();
+    QCOMPARE(source->continuation, "from-popout");
+    QCOMPARE(watches, 1);
+    QCOMPARE(popouts, 1);
+    source->reconnect();
+    QVERIFY(source->continuation.isEmpty());
+    QCOMPARE(watches, 2);
+    QCOMPARE(popouts, 3);
+    QVERIFY(!source->requesting);
+    source->stop();
+    app->hub.testMode = true;
+}
+
 void NativeTests::youtubeLiveOriginalProbe() {
     const auto video = qEnvironmentVariable("YTCHATTERINO_TEST_YOUTUBE_VIDEO");
     if (video.isEmpty()) QSKIP("Set YTCHATTERINO_TEST_YOUTUBE_VIDEO for an isolated public live-chat probe.");

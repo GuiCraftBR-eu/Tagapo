@@ -28,6 +28,7 @@
       <div id="chat-actions" hidden>
         <button id="chat-menu-button" type="button" aria-label="Chat actions" aria-controls="chat-menu" aria-expanded="false">▾</button>
         <div id="chat-menu" class="desktop-menu" hidden>
+          <button id="find-messages" type="button" aria-keyshortcuts="Control+f Meta+f"><span data-i18n="Search messages">Search messages</span><kbd>Ctrl+F</kbd></button>
           <button id="open-appearance" type="button" data-i18n="Appearance">Appearance</button>
           <button id="mixed-chat" type="button" data-i18n="Mixed chats" hidden>Mixed chats</button>
           <button id="site-chat" type="button" data-i18n="This site only" hidden>This site only</button>
@@ -47,6 +48,13 @@
     </div>
     <section id="engagements" class="engagements" aria-label="Stream activity" hidden></section>
     <div id="chat-feedback" role="status" hidden></div>
+    <div id="chat-find" role="search" hidden>
+      <input id="find-text" type="search" maxlength="160" autocomplete="off" placeholder="Search messages" aria-label="Search messages">
+      <span id="find-count" role="status"></span>
+      <button type="button" id="find-previous" aria-label="Previous match" disabled>↑</button>
+      <button type="button" id="find-next" aria-label="Next match" disabled>↓</button>
+      <button type="button" id="find-close" aria-label="Close search">×</button>
+    </div>
     <div class="log-shell">
       <div id="messages" class="messages" aria-live="off"></div>
       <span id="paused" data-i18n="Paused" hidden>Paused</span>

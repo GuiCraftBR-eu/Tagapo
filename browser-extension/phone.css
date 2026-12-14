@@ -111,6 +111,14 @@ dialog{background:#1d1d22;color:#efeff1;border:1px solid #555;border-radius:6px;
 .activity-entry{padding:6px 10px;border-bottom:1px solid #37343e;overflow-wrap:anywhere}.activity-entry summary{cursor:pointer;font-weight:600}.activity-entry ul{margin:5px 0}
 .confirm-dialog form>div{display:flex;justify-content:flex-end;gap:6px}.confirm-dialog button{padding:6px 8px}
 #chat-feedback{background:#30273f;padding:4px 8px;color:#eee1ff;overflow-wrap:anywhere}
+#find-messages{display:flex;align-items:center;gap:12px;justify-content:space-between}
+#find-messages kbd{font:inherit;color:#aaa}
+#chat-find{display:flex;align-items:center;gap:3px;padding:4px;flex:none;background:#171717;border-bottom:1px solid #303030;font-size:12px}
+#chat-find input{flex:1;min-width:0;width:0;padding:4px 6px}
+#chat-find button{padding:3px 5px;min-width:22px;font-size:14px}
+#find-count{font-variant-numeric:tabular-nums;color:#d6d6d6;margin-inline:3px}
+#messages .find-hit{box-shadow:inset 3px 0 #cd9d46,inset 0 0 0 100vmax #cd9d4619}
+#messages .find-current{outline:1px solid #5ac5ff;outline-offset:-1px;box-shadow:inset 3px 0 #5ac5ff,inset 0 0 0 100vmax #419eea35}
 .asset-tooltip{position:fixed;z-index:9;pointer-events:none;width:max-content;max-width:min(180px,calc(100vw - 8px));
   padding:7px;background:#111;color:#efeff1;border:1px solid #444;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .asset-tooltip img{display:block;width:64px;height:64px;object-fit:contain;margin-bottom:4px}

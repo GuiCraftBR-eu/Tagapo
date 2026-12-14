@@ -131,15 +131,26 @@ api.runtime.onConnect.addListener(port => {
     if (!Number.isSafeInteger(message?.request) || message.request <= 0 || message.request > 2147483647 ||
         !["GET","POST"].includes(message.method) || typeof message.path !== "string" || message.path.length > 1024 ||
         !message.path.startsWith("/api/")) return;
-    if (JSON.stringify(message).length > 8000 || chat.pending.size >= 8 || chat.pending.has(message.request)) return;
-    if (message.method === "POST" && !showBrowserChat(tab, chat.url)) return;
+    if (chat.pending.has(message.request)) return;
+    if (JSON.stringify(message).length > 8000)
+      return sendBrowserReply(tab, chat, message.request, 413, {error:"Request too large."});
+    if (chat.pending.size >= 8)
+      return sendBrowserReply(tab, chat, message.request, 429, {error:"Chat is busy. Try again."});
+    if (message.method === "POST" && !showBrowserChat(tab, chat.url))
+      return sendBrowserReply(tab, chat, message.request, 403, {error:"Action unavailable."});
     routeBrowserChat(tab, chat, message);
   });
 });
 
 function sendBrowserReply(tab, chat, request, status, body, state = false) {
   if (browserChats.get(tab) !== chat || !chat.port) return;
+  const path = chat.pending.get(request)?.url.pathname;
   chat.pending.delete(request);
+  if (chat.mixed && status === 200 && ["/api/user-history", "/api/thread"].includes(path) && Array.isArray(body?.messages)) {
+    // Detail views return platform IDs. Only retained rows have a matching mixed-chat action target.
+    const ids = new Map(chat.log.rows.map(row => [row.message.source + ":" + row.original, row.message.seq]));
+    body = {...body, messages:body.messages.map(m => ({...m, seq:ids.get(m.source + ":" + m.seq) || 0}))};
+  }
   if (state && status === 200) {
     chat.sources = body.sources || [];
     const ready = (body?.ready ?? body?.live) === true;
@@ -272,19 +283,42 @@ async function mixedState(tab, chat, url, desktopState) {
   }
   const activeCreators = new Set([anchor.creator, ...others.map(source => source.creator)]);
   const offlineHeaders = headers.filter(row => row.stream?.live === false && !activeCreators.has(row.creator));
-  const rows = mix.rows.filter(entry => entry.site ? !website.reset : !desktopState.reset && linked.has(entry.message.source));
-  if (rows.length !== mix.rows.length) mix.revision++;
+  const roster = JSON.stringify([anchor.key, anchor.readOnly, ...linked]);
+  const refresh = website.reset || desktopState.reset || roster !== mix.roster;
+  mix.roster = roster;
   mix.deskAfter = desktopState.after || 0;
   mix.deskRevision = desktopState.revision || 0;
   if (website.ready) {
     mix.siteAfter = website.after || 0;
     mix.siteRevision = website.revision || 0;
   }
+  // Reconcile refreshed rows in place. An edit on one platform must not reorder
+  // the entire conversation or invalidate replies to the other messages.
+  const rows = [], incoming = new Map();
+  const id = (site, source, seq) => Number(site) + ":" + source + ":" + seq;
   for (const [site, batch] of [[true, website.messages], [false, desktopState.messages]]) {
     for (const message of batch || []) {
       if (!site && !linked.has(message.source)) continue;
-      rows.push({site, original:message.seq, message:{...message, seq:++mix.after}});
+      incoming.set(id(site, message.source, message.seq), {site, original:message.seq, message});
     }
+  }
+  if (refresh) {
+    mix.revision++;
+    for (const entry of mix.rows) {
+      const {site, original, message} = entry;
+      if (!site && !linked.has(message.source)) continue;
+      const key = id(site, message.source, original);
+      const update = incoming.get(key);
+      if (update) {
+        if (site && website.logId !== mix.logId) continue;
+        rows.push({...update, message:{...update.message, seq:message.seq}});
+        incoming.delete(key);
+      } else if (!(site ? website.reset : desktopState.reset)) rows.push(entry);
+    }
+  } else rows.push(...mix.rows);
+  if (website.ready) mix.logId = website.logId;
+  for (const entry of incoming.values()) {
+    rows.push({...entry, message:{...entry.message, seq:++mix.after}});
   }
   mix.rows = rows.slice(-250);
   const reset = mix.revision !== Number(url.searchParams.get("revision"));
@@ -299,8 +333,11 @@ async function mixedState(tab, chat, url, desktopState) {
 function nativeAction(tab, chat, message, url) {
   const action = url.pathname.slice("/api/".length);
   const key = message.body?.source || url.searchParams.get("source");
-  const row = chat.log?.rows.find(entry => entry.message.seq === Number(message.body?.seq || url.searchParams.get("seq")));
+  const seq = Number(message.body?.seq || url.searchParams.get("seq"));
+  const row = seq && chat.log?.rows.find(entry => entry.message.seq === seq);
   const target = chat.sources?.find(source => source.key === key);
+  if (chat.mixed && seq && (!row || row.message.source !== key || row.site !== !!target?.site))
+    return Promise.resolve({status:409, body:{error:"Message is no longer available."}});
   if (action === "youtube-sign-in" && message.method === "POST") {
     if (!target?.site || !target.canSignIn) return Promise.resolve({status:409, body:{error:"Action unavailable."}});
     return signInReturnsLoaded.then(async () => {
@@ -319,7 +356,7 @@ function nativeAction(tab, chat, message, url) {
     const destinations = target.site ? [tab] : [...liveStates].filter(([, state]) => state.url === target.url).map(([id]) => id);
     if (destinations.length !== 1)
       return Promise.resolve({status:409, body:{error:"Open this channel on its website before sending."}});
-    if (message.body.seq && chat.mixed && (!row || row.message.source !== key))
+    if (message.body.seq && chat.mixed && row.message.deleted)
       return Promise.resolve({status:409, body:{error:"The original message is no longer available for replies."}});
     const reply = row && !row.site ? {login:row.message.login || row.message.name, text:row.message.text} : null;
     return siteCall(destinations[0], target, false, {action,
