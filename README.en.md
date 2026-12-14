@@ -39,7 +39,7 @@ Run the installer without `sudo` to enable automatic updates through your user�
 
 When you switch from the native Linux package, the installer keeps your original profile and copies your settings if you don’t already have a Flatpak profile. Sign in to your accounts again. You need a compatible keyring service to save your sign-ins.
 
-[Linux installation and update guide in Portuguese](docs/FLATPAK-LINUX.md)
+[Linux installation and update guide](docs/FLATPAK-LINUX.en.md)
 
 </details>
 
@@ -115,7 +115,7 @@ You can usually read public chat without an account or API key. Sending messages
 
 **Google shows error 403 when I sign in. What can I do?**
 
-If your OAuth project is in testing, add the Google account you’re using to the project’s test users. See the [Google sign-in guide in Portuguese](docs/GOOGLE-LOGIN.md).
+If your OAuth project is in testing, add the Google account you’re using to the project’s test users. See the [Google sign-in guide](docs/GOOGLE-LOGIN.en.md).
 
 **Why can’t I see the YT-Chatterino button on the page?**
 

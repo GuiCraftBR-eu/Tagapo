@@ -1,3 +1,7 @@
+<p align="right">
+  <a href="FLATPAK-LINUX.en.md"><img src="readme/english.svg" width="176" height="34" alt="Read in English"></a>
+</p>
+
 # Linux — Flatpak
 
 Instale Flatpak, Python 3 e uma sessão de usuário com systemd. Baixe `YT-Chatterino-Flatpak-Install.py` da página da versão e execute, sem sudo:

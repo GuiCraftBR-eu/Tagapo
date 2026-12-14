@@ -1,3 +1,7 @@
+<p align="right">
+  <a href="GOOGLE-LOGIN.en.md"><img src="readme/english.svg" width="176" height="34" alt="Read in English"></a>
+</p>
+
 # Login do Google bloqueado: 403 / access_denied
 
 Se o Google disser que o app está em teste e só pode ser acessado por testadores aprovados, a conta escolhida ainda não está autorizada no projeto OAuth usado pelo aplicativo. Esse bloqueio é definido pelo Google; reinstalar o YT-Chatterino não altera a lista de testadores.
