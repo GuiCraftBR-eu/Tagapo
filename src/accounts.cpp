@@ -14,10 +14,10 @@ static QString secretToolPath() {
 Vault::Vault(Config *c) : QObject(c), cfg(c) {}
 
 QString Vault::target(const QString &provider) const {
-    QString t = "YT-Chatterino/" + (provider == "twitch" ? QString("Twitch OAuth")
+    QString t = cfg->vaultName() + "/" + (provider == "twitch" ? QString("Twitch OAuth")
                                     : provider == "google" ? QString("Google OAuth")
                                     : provider == "kick" ? QString("Kick OAuth") : provider);
-    if (qEnvironmentVariableIsSet("YTCHATTERINO_DATA_DIR") ||
+    if (qEnvironmentVariableIsSet("TAGAPO_DATA_DIR") || qEnvironmentVariableIsSet("YTCHATTERINO_DATA_DIR") ||
         cfg->home != QDir::toNativeSeparators(QDir::homePath())) {
         t += '/' +
              QString(
@@ -29,7 +29,7 @@ QString Vault::target(const QString &provider) const {
 void Vault::read(const QString &provider, BytesCallback done) {
 #ifdef Q_OS_WIN
     QByteArray result;
-    QFile f(cfg->home + "/.ytchatterino_" + provider + ".dpapi");
+    QFile f(cfg->profileFile("_" + provider + ".dpapi"));
     if (f.open(QIODevice::ReadOnly)) {
         auto encrypted = f.readAll();
         DATA_BLOB in{DWORD(encrypted.size()), reinterpret_cast<BYTE *>(encrypted.data())}, out{};
@@ -67,7 +67,7 @@ void Vault::read(const QString &provider, BytesCallback done) {
             done({}, {});
         }
     });
-    p->start(secretToolPath(), {"lookup", "service", target(provider), "username", "YT-Chatterino"});
+    p->start(secretToolPath(), {"lookup", "service", target(provider), "username", cfg->vaultName()});
 #endif
 }
 
@@ -81,19 +81,20 @@ void Vault::write(const QString &provider, const QByteArray &bytes, BytesCallbac
     cred.CredentialBlobSize = value.size() * 2;
     cred.CredentialBlob = reinterpret_cast<BYTE *>(const_cast<ushort *>(value.utf16()));
     cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
-    cred.UserName = const_cast<wchar_t *>(L"YT-Chatterino");
+    const auto user = cfg->vaultName().toStdWString();
+    cred.UserName = const_cast<wchar_t *>(user.c_str());
     bool ok = CredWriteW(&cred, 0);
     if (!ok) {
         DATA_BLOB in{DWORD(bytes.size()), reinterpret_cast<BYTE *>(const_cast<char *>(bytes.data()))}, out{};
         if (CryptProtectData(&in, L"Tagapo sign-in", nullptr, nullptr, nullptr,
                              CRYPTPROTECT_UI_FORBIDDEN, &out)) {
-            QSaveFile f(cfg->home + "/.ytchatterino_" + provider + ".dpapi");
+            QSaveFile f(cfg->profileFile("_" + provider + ".dpapi"));
             ok = f.open(QIODevice::WriteOnly) &&
                  f.write(reinterpret_cast<char *>(out.pbData), out.cbData) == out.cbData && f.commit();
             LocalFree(out.pbData);
         }
     } else {
-        QFile::remove(cfg->home + "/.ytchatterino_" + provider + ".dpapi");
+        QFile::remove(cfg->profileFile("_" + provider + ".dpapi"));
     }
     if (done) {
         done({}, ok ? QString()
@@ -123,7 +124,7 @@ void Vault::write(const QString &provider, const QByteArray &bytes, BytesCallbac
         }
     });
     p->start(secretToolPath(),
-             {"store", "--label=Tagapo", "service", target(provider), "username", "YT-Chatterino"});
+             {"store", "--label=Tagapo", "service", target(provider), "username", cfg->vaultName()});
 #endif
 }
 

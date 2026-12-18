@@ -1,0 +1,13 @@
+{
+  "addons": {
+    "vod-sync@yt-chatterino.local": {
+      "updates": [
+        {
+          "version": "3.0.2",
+          "update_link": "https://github.com/GuiCraftBR-eu/Tagapo/releases/download/v3.0.2/Tagapo-Firefox-3.0.2.xpi",
+          "update_hash": "sha256:596cc5614d968a631c0d2d4d57487d79008f65296f043177564799e5f40a3a90"
+        }
+      ]
+    }
+  }
+}

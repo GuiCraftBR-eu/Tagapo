@@ -219,6 +219,10 @@ void NativeTests::midnightNoonAndLegacyFontMigration() {
     writeObject(dir + "/.ytchatterino.json",
                 {{"appearance", QJsonObject{{"font_size", 17}, {"time_format", "hh:mm AM/PM"}}}});
     Config c(dir);
+    Vault oldVault(&c);
+    QVERIFY(c.legacyProfile);
+    QVERIFY(oldVault.target("twitch").startsWith("YT-Chatterino/Twitch OAuth/"));
+    QVERIFY(c.profileFile(".json").endsWith("/.ytchatterino.json"));
     QCOMPARE(c.messageFont().pointSize(), 17);
     QCOMPARE(c.usernameFont().pointSize(), 17);
     QCOMPARE(c.appearance()["time_format"].toString(), "hh:mm am/pm");
@@ -773,7 +777,13 @@ void NativeTests::updateArchivePaths() {
 
 void NativeTests::secureNamespaceAndNoTokensInSettings() {
     Vault a(&app->cfg);
-    QVERIFY(a.target("twitch").startsWith("YT-Chatterino/Twitch OAuth/"));
+    QVERIFY(a.target("twitch").startsWith("Tagapo/Twitch OAuth/"));
+    const auto icon = QIcon(":/tagapo.ico").pixmap(64, 64).toImage();
+    QVERIFY(!icon.isNull());
+    QVERIFY(icon.hasAlphaChannel());
+    QVERIFY(icon.pixelColor(icon.width()/2, icon.height()/14).alpha() > 100);
+    QVERIFY(icon.pixelColor(icon.width()/6, icon.height()/8).alpha() < 50);
+    QVERIFY(app->cfg.profileFile(".json").endsWith("/.tagapo.json"));
     QVERIFY(!app->cfg.data.contains("twitch_auth"));
     auto text = QJsonDocument(app->cfg.data).toJson();
     QVERIFY(!text.contains("fake-token"));

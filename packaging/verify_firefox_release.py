@@ -5,15 +5,15 @@ from pathlib import Path
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-release_version = '3.0.0'
-extension_version = '3.0.0'
+release_version = '3.0.2'
+extension_version = '3.0.2'
 xpi = root / 'firefox-release' / f'Tagapo-Firefox-{release_version}.xpi'
 extension = root / 'browser-extension'
 data = xpi.read_bytes()
 feed = json.loads((root / 'firefox-release' / f'updates-{release_version}.json').read_text(encoding='utf8'))
 entry = feed['addons']['vod-sync@yt-chatterino.local']['updates'][0]
 assert entry == {'version': extension_version,
-                 'update_link': f'https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v{release_version}/Tagapo-Firefox-{release_version}.xpi',
+                 'update_link': f'https://github.com/GuiCraftBR-eu/Tagapo/releases/download/v{release_version}/Tagapo-Firefox-{release_version}.xpi',
                  'update_hash': 'sha256:' + hashlib.sha256(data).hexdigest()}
 active_feed = json.loads((extension / 'updates.json').read_text(encoding='utf8'))
 active = active_feed['addons']['vod-sync@yt-chatterino.local']['updates'][0]
@@ -26,7 +26,8 @@ else:
     previous_version = '.'.join(active['version'].split('.')[:3])
     previous_product = 'Tagapo' if int(previous_version.split('.')[0]) >= 3 else 'YT-Chatterino'
     previous_xpi = root / 'firefox-release' / f'{previous_product}-Firefox-{previous_version}.xpi'
-    assert active['update_link'] == f'https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v{previous_version}/{previous_product}-Firefox-{previous_version}.xpi'
+    previous_repo = 'YT-Chatterino' if previous_version == '3.0.0' else 'Tagapo'
+    assert active['update_link'] == f'https://github.com/GuiCraftBR-eu/{previous_repo}/releases/download/v{previous_version}/{previous_product}-Firefox-{previous_version}.xpi'
     assert active['update_hash'] == 'sha256:' + hashlib.sha256(previous_xpi.read_bytes()).hexdigest()
 with zipfile.ZipFile(xpi) as archive:
     assert archive.testzip() is None
@@ -43,5 +44,5 @@ with zipfile.ZipFile(xpi) as archive:
         else:
             assert archive.read(path.name) == path.read_bytes(), path.name
     assert {name for name in names if not name.startswith('META-INF/')} == {
-        path.name for path in extension.iterdir() if path.is_file()}
+        path.name for path in extension.iterdir() if path.is_file() and path.name != 'updates.json'}
 print(f'Firefox extension {extension_version} for release {release_version}: signed package and update feed verified.')

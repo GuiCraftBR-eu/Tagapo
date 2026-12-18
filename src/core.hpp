@@ -46,6 +46,11 @@ class Config : public QObject {
   public:
     explicit Config(QString dir = {}, QObject *parent = nullptr);
     QString home;
+    bool legacyProfile = false;
+    QString profileFile(const QString &suffix) const {
+        return home + (legacyProfile ? "/.ytchatterino" : "/.tagapo") + suffix;
+    }
+    QString vaultName() const { return legacyProfile ? "YT-Chatterino" : "Tagapo"; }
     QJsonObject data;
     QString T(const QString &key, const QMap<QString, QString> &args = {}) const;
     QString language() const;

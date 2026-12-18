@@ -51,7 +51,7 @@ As versões oficiais do aplicativo e da extensão para OBS no Linux usam Flatpak
 
 ## Como testar com um perfil isolado
 
-Inicie o aplicativo com `--profile /caminho/absoluto` para testar sem alterar seu perfil principal. O perfil de teste tem seu próprio arquivo `.ytchatterino.json` e armazena as credenciais criptografadas separadamente. Os testes usam dados simulados e dispensam tokens reais. Não inclua perfis privados nem arquivos JSON do OAuth nos commits.
+Inicie o aplicativo com `--profile /caminho/absoluto` para testar sem alterar seu perfil principal. O perfil de teste tem seu próprio arquivo `.tagapo.json` e armazena as credenciais criptografadas separadamente. Os testes usam dados simulados e dispensam tokens reais. Não inclua perfis privados nem arquivos JSON do OAuth nos commits.
 
 ## Organização do código
 
@@ -69,6 +69,6 @@ O CMake define `APP_VERSION` com base na versão do projeto em `CMakeLists.txt`.
 
 ## Como reproduzir o teste de desempenho da versão 2.1.0
 
-Acrescente `-DBUILD_BENCHMARKS=ON` ao comando `cmake -S . -B build` para habilitar o alvo opcional `chatterino_benchmark`. Ele usa a mesma interface e o mesmo renderizador do aplicativo, com um perfil isolado e sem acesso à rede. As versões distribuídas não incluem esse executável.
+Acrescente `-DBUILD_BENCHMARKS=ON` ao comando `cmake -S . -B build` para habilitar o alvo opcional `tagapo_benchmark`. Ele usa a mesma interface e o mesmo renderizador do aplicativo, com um perfil isolado e sem acesso à rede. As versões distribuídas não incluem esse executável.
 
 Apenas os scripts de `benchmarks/` usados na comparação com a versão 1.3.0 exigem Python com Tk. A versão 2.1.0 usa C++ e Qt. Consulte o [relatório de desempenho das versões 1.3.0 e 2.1.0](BENCHMARK-1.3.0-2.1.0.md) para ver o método, as limitações e os comandos.

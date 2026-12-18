@@ -11,7 +11,7 @@ import zipfile
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'packaging' / 'firefox_update.py'
 ADDON_ID = 'vod-sync@yt-chatterino.local'
-UPDATE_URL = 'https://raw.githubusercontent.com/GuiCraftBR-eu/YT-Chatterino/main/browser-extension/updates.json'
+UPDATE_URL = 'https://raw.githubusercontent.com/GuiCraftBR-eu/Tagapo/main/browser-extension/updates.json'
 
 
 class FirefoxUpdateTests(unittest.TestCase):
@@ -42,7 +42,7 @@ class FirefoxUpdateTests(unittest.TestCase):
         entry = json.loads(self.output.read_text())['addons'][ADDON_ID]['updates'][0]
         self.assertEqual(entry, {
             'version': '2.5.7.1',
-            'update_link': 'https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.5.7/YT-Chatterino-Firefox-2.5.7.xpi',
+            'update_link': 'https://github.com/GuiCraftBR-eu/Tagapo/releases/download/v2.5.7/YT-Chatterino-Firefox-2.5.7.xpi',
             'update_hash': 'sha256:' + hashlib.sha256(self.xpi.read_bytes()).hexdigest(),
         })
 
@@ -54,12 +54,12 @@ class FirefoxUpdateTests(unittest.TestCase):
                 self.assertFalse(self.output.exists())
 
     def test_tagapo_keeps_the_addon_id_and_repository(self):
-        self.make_xpi('3.0.0')
+        self.make_xpi('3.0.2')
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
         entry = json.loads(self.output.read_text())['addons'][ADDON_ID]['updates'][0]
         self.assertEqual(entry['update_link'],
-                         'https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Firefox-3.0.0.xpi')
+                         'https://github.com/GuiCraftBR-eu/Tagapo/releases/download/v3.0.2/Tagapo-Firefox-3.0.2.xpi')
 
     def test_three_component_version_keeps_existing_behavior(self):
         self.make_xpi('2.5.7')

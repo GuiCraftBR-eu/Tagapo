@@ -2,9 +2,14 @@
 #include "updater.hpp"
 
 namespace yc {
+static bool usesLegacyObsLoader() {
+    return QFileInfo::exists(QCoreApplication::applicationDirPath() + "/YT-Chatterino.exe");
+}
+
 ObsPluginUpdater::ObsPluginUpdater(Network *network, QObject *parent, QString rootOverride)
     : QObject(parent), net(network), rootPath(rootOverride.isEmpty()
-        ? QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath("YT-Chatterino/OBS/plugin-updates")
+        ? QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath(
+              usesLegacyObsLoader() ? "YT-Chatterino/OBS/plugin-updates" : "Tagapo/OBS/plugin-updates")
         : QDir::cleanPath(rootOverride)) {
     timer.setSingleShot(true);
     connect(&timer, &QTimer::timeout, this, &ObsPluginUpdater::check);
@@ -154,8 +159,7 @@ void ObsPluginUpdater::stage(const QJsonObject &info, const QByteArray &bytes) {
                 core.close(); boot.close();
                 // Installed OBS loaders through 3.0.1 check these two names before loading
                 // an update. Keep the aliases in their private cache only, after validation.
-                const bool legacyLoader = QFileInfo::exists(QCoreApplication::applicationDirPath() + "/YT-Chatterino.exe");
-                if (legacyLoader &&
+                if (usesLegacyObsLoader() &&
                     (!QFile::copy(coreInfo.absoluteFilePath(), folder.filePath("yt-chatterino-obs-core.dll")) ||
                      !QFile::copy(folder.filePath("data/sidecar/Tagapo.exe"), folder.filePath("data/sidecar/YT-Chatterino.exe")))) {
                     fail(); return;

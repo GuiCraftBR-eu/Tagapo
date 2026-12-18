@@ -351,11 +351,12 @@ void darkTitlebar(QWidget *window) {
 
 Config::Config(QString dir, QObject *parent) : QObject(parent) {
     if (dir.isEmpty()) {
-        dir = qEnvironmentVariable("YTCHATTERINO_DATA_DIR");
+        dir = qEnvironmentVariable("TAGAPO_DATA_DIR", qEnvironmentVariable("YTCHATTERINO_DATA_DIR"));
     }
 #ifdef Q_OS_LINUX
     if (dir.isEmpty() && QFileInfo::exists("/.flatpak-info")) {
-        dir = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)).filePath("YT-Chatterino");
+        const QDir root(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation));
+        dir = root.filePath(root.exists("YT-Chatterino/.ytchatterino.json") ? "YT-Chatterino" : "Tagapo");
     }
 #endif
     if (dir.isEmpty()) {
@@ -363,7 +364,13 @@ Config::Config(QString dir, QObject *parent) : QObject(parent) {
     }
     home = QDir::toNativeSeparators(QDir(dir).absolutePath());
     QDir().mkpath(home);
-    data = readObject(home + "/.ytchatterino.json");
+    // Stay with the original credential names on upgrades, including encrypted
+    // fallback files. Fresh profiles only create Tagapo files.
+    const QDir profile(home);
+    legacyProfile = !profile.exists(".tagapo.json") &&
+                    (profile.exists(".ytchatterino.json") || profile.exists(".ytchatterino_quota.json") ||
+                     !profile.entryList({".ytchatterino_*.dpapi"}, QDir::Files | QDir::Hidden).isEmpty());
+    data = readObject(profileFile(".json"));
     QFile f(":/translations-ptbr.json");
     if (f.open(QIODevice::ReadOnly)) {
         catalog = QJsonDocument::fromJson(f.readAll()).object();
@@ -446,7 +453,7 @@ void Config::setFeature(const QString &name, const QJsonObject &settings) {
 }
 
 void Config::save() {
-    writeObject(home + "/.ytchatterino.json", data);
+    writeObject(profileFile(".json"), data);
 }
 
 int Config::cap(const QString &key) const {
@@ -1332,7 +1339,7 @@ bool versionNewer(const QString &candidate, const QString &current) {
 }
 
 Quota::Quota(Config *c) : QObject(c), cfg(c) {
-    daily = readObject(cfg->home + "/.ytchatterino_quota.json");
+    daily = readObject(cfg->profileFile("_quota.json"));
     roll();
 }
 
@@ -1346,14 +1353,14 @@ QString Quota::day() const {
 void Quota::roll() {
     if (daily["date"].toString() != day()) {
         daily = {{"date", day()}, {"used", 0}};
-        writeObject(cfg->home + "/.ytchatterino_quota.json", daily);
+        writeObject(cfg->profileFile("_quota.json"), daily);
     }
 }
 
 void Quota::add(int units) {
     roll();
     daily["used"] = daily["used"].toInt() + qMax(0, units);
-    writeObject(cfg->home + "/.ytchatterino_quota.json", daily);
+    writeObject(cfg->profileFile("_quota.json"), daily);
     emit changed();
 }
 

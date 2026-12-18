@@ -6,7 +6,7 @@
 
 You’ll need Flatpak, Python 3, and a user session managed by systemd. If you want the OBS plugin, install **OBS Studio 33 or later from Flathub** first. The plugin only works with the Flatpak edition of OBS.
 
-Download `Tagapo-Flatpak-Install.py` from the [latest GitHub release](https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/latest). Open a terminal in the download folder and run **one** of these commands without `sudo`.
+Download `Tagapo-Flatpak-Install.py` from the [latest GitHub release](https://github.com/GuiCraftBR-eu/Tagapo/releases/latest). Open a terminal in the download folder and run **one** of these commands without `sudo`.
 
 ```sh
 python3 Tagapo-Flatpak-Install.py --app   # Desktop app only
@@ -29,11 +29,11 @@ The installer enables a systemd user timer that checks for updates every six hou
 ### Check the timer status
 
 ```sh
-systemctl --user status yt-chatterino-flatpak-update.timer
+systemctl --user status tagapo-flatpak-update.timer
 ```
 
 ### Stop the timer and disable automatic checks
 
 ```sh
-systemctl --user disable --now yt-chatterino-flatpak-update.timer
+systemctl --user disable --now tagapo-flatpak-update.timer
 ```

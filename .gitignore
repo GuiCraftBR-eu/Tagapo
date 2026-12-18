@@ -17,6 +17,7 @@ __pycache__/
 *.tar.gz
 *.tar.xz
 .ytchatterino*
+.tagapo*
 *oauth*client*.json
 *client_secret*.json
 *credentials*.json

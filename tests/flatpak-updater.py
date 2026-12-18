@@ -97,12 +97,39 @@ class UpdaterTests(unittest.TestCase):
             state['versions']['app'] = '3.0.0'
             with self.assertRaises(ValueError): updater.update(state, release())
 
+    def test_existing_flatpak_profile_wins_over_native(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(updater, 'HOME_DIR', Path(directory)):
+            root = Path(directory)
+            (root / '.tagapo.json').write_text('{}')
+            config = root / '.var/app' / updater.APP_ID / 'config'
+            previous = config / 'YT-Chatterino/.ytchatterino.json'
+            previous.parent.mkdir(parents=True)
+            previous.write_text('{"existing":true}')
+            updater.migrate_legacy('app')
+            self.assertEqual(previous.read_text(), '{"existing":true}')
+            self.assertFalse((config / 'Tagapo/.tagapo.json').exists())
+
+    def test_timer_replaces_our_previous_unit_only_after_enabling_tagapo(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(updater, 'SYSTEMD', Path(directory)), \
+                patch.object(updater, 'INSTALL_DIR', Path(directory) / 'bin'), \
+                patch.object(updater.subprocess, 'run') as run:
+            old = Path(directory) / 'yt-chatterino-flatpak-update.service'
+            old.write_text('ExecStart=%h/.local/share/yt-chatterino-flatpak-updater/updater.py')
+            updater.setup_timer()
+            self.assertIn('tagapo-flatpak-updater/updater.py', (Path(directory) / 'tagapo-flatpak-update.service').read_text())
+            self.assertEqual(run.call_args_list[-2].args[0][-3:], ['enable', '--now', 'tagapo-flatpak-update.timer'])
+            self.assertEqual(run.call_args_list[-1].args[0][-3:], ['disable', '--now', 'yt-chatterino-flatpak-update.timer'])
+            old.write_text('ExecStart=/bin/true')
+            run.reset_mock()
+            updater.setup_timer()
+            self.assertEqual(run.call_count, 2)
+
     def test_migration_copies_only_missing_profiles(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(updater, 'HOME_DIR', Path(directory)):
             old = Path(directory) / '.ytchatterino.json'
             old.write_text('{"theme":"dark"}', encoding='utf8')
             updater.migrate_legacy('app')
-            new = Path(directory) / '.var/app' / updater.APP_ID / 'config/YT-Chatterino/.ytchatterino.json'
+            new = Path(directory) / '.var/app' / updater.APP_ID / 'config/Tagapo/.tagapo.json'
             self.assertEqual(new.read_text(encoding='utf8'), old.read_text(encoding='utf8'))
             new.write_text('{"new":true}', encoding='utf8')
             updater.migrate_legacy('app')

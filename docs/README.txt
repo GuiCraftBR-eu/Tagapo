@@ -1,7 +1,7 @@
 TAGAPO — WINDOWS 11 x64
 
-YT-Chatterino is now Tagapo. Your existing settings and accounts carry over.
-Files bearing the former name support automatic updates from earlier versions.
+Use the built-in updater from 3.0.1 onward. On 3.0.0 or earlier, install the current
+package manually and keep your user data.
 
 1. Download the Tagapo-Windows11 ZIP from the latest GitHub release.
 2. Right-click the ZIP and choose Extract All. Open the extracted Tagapo folder.
@@ -10,7 +10,7 @@ Files bearing the former name support automatic updates from earlier versions.
 
 OBS STUDIO DOCK
 The separate Windows plugin requires OBS Studio 33 or newer. Close OBS and extract the
-yt-chatterino-obs folder from the plugin ZIP into %PROGRAMDATA%\obs-studio\plugins.
+tagapo-obs folder from the plugin ZIP into %PROGRAMDATA%\obs-studio\plugins.
 For portable OBS, use its plugins folder. Restart OBS and select Docks > Tagapo.
 Sign in under Settings > Accounts in the dock. Its accounts are separate from the app.
 Your channels share one mixed chat. YouTube requires a live broadcast.
@@ -132,7 +132,7 @@ may require signing in again after seven days. Recent Twitch history uses a publ
 service and may be unavailable. Threads include only retained messages. Received Twitch
 GIFs are supported; sending GIFs uses Twitch's browser. YouTube site changes can interrupt reading.
 The build is unsigned: Windows may show an unknown publisher warning. Do not disable your
-security tools. Download only from https://github.com/GuiCraftBR-eu/YT-Chatterino/releases
+security tools. Download only from https://github.com/GuiCraftBR-eu/Tagapo/releases
 Library notices are in Licenses. Source/build instructions are in the GitHub repository.
 
 GOOGLE: ACCESS BLOCKED (403 / access_denied)
@@ -142,4 +142,4 @@ the exact Google account you sign in with, and save. Cancel the pending sign-in
 in Accounts and retry. You can also configure your own project/Desktop OAuth JSON.
 Reinstalling the app does not change test users. Public distribution of one OAuth
 client must follow Google publishing/verification requirements.
-Guide (PT-BR): https://github.com/GuiCraftBR-eu/YT-Chatterino/blob/main/docs/GOOGLE-LOGIN.md
+Guide (PT-BR): https://github.com/GuiCraftBR-eu/Tagapo/blob/main/docs/GOOGLE-LOGIN.md

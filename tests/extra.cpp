@@ -302,7 +302,7 @@ void NativeTests::zoomSelectionAndLastTabControls() {
 }
 
 static QJsonObject transaction(const QString &base) {
-    QString target = base + "/app", container = base + "/.ytchatterino-update-fixture",
+    QString target = base + "/app", container = base + "/.tagapo-update-fixture",
             stage = container + "/extracted/Tagapo";
     QDir().mkpath(target);
     QDir().mkpath(stage);
@@ -310,7 +310,7 @@ static QJsonObject transaction(const QString &base) {
             {"target", target},
             {"stage", stage},
             {"container", container},
-            {"backup", base + "/.ytchatterino-backup-fixture"},
+            {"backup", base + "/.tagapo-backup-fixture"},
             {"version", APP_VERSION},
             {"parent_pid", 2147483647},
             {"profile", base + "/profile"}};

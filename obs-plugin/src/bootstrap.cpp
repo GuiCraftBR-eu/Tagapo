@@ -44,7 +44,7 @@ QJsonObject readJson(const QString &path) {
 
 QString cachedCore() {
     QString rootPath = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
-                           .filePath("YT-Chatterino/OBS/plugin-updates");
+                           .filePath("Tagapo/OBS/plugin-updates");
 #ifdef YT_OBS_BOOTSTRAP_TEST
     rootPath = qEnvironmentVariable("YTCHATTERINO_OBS_TEST_UPDATE_ROOT", rootPath);
 #endif
@@ -59,10 +59,10 @@ QString cachedCore() {
     const QFileInfo folderInfo(folder.absolutePath()), rootInfo(root.absolutePath());
     if (!folderInfo.isDir() || folderInfo.isSymLink() || folderInfo.isJunction() || rootInfo.canonicalFilePath().isEmpty() ||
         !folderInfo.canonicalFilePath().startsWith(rootInfo.canonicalFilePath() + '/', Qt::CaseInsensitive)) return {};
-    const QString core = folder.filePath("yt-chatterino-obs-core.dll");
+    const QString core = folder.filePath("tagapo-obs-core.dll");
     const QFileInfo coreInfo(core);
     if (!coreInfo.isFile() || coreInfo.isSymLink() || coreInfo.isJunction() ||
-        !QFileInfo::exists(folder.filePath("data/sidecar/YT-Chatterino.exe")) ||
+        !QFileInfo::exists(folder.filePath("data/sidecar/Tagapo.exe")) ||
         readJson(folder.filePath("data/sidecar/update-manifest.json")).value("version").toString() != version) return {};
     QFile file(core);
     if (!file.open(QIODevice::ReadOnly) || file.size() <= 0 || file.size() > 64 * 1024 * 1024) return {};
@@ -88,7 +88,7 @@ extern "C" __declspec(dllexport) void obs_module_set_pointer(void *pointer) { mo
 extern "C" __declspec(dllexport) unsigned int obs_module_ver() { return 33u << 24; }
 extern "C" __declspec(dllexport) const char *obs_module_description() { return "Tagapo mixed chat dock"; }
 extern "C" __declspec(dllexport) bool obs_module_load() {
-    return loadCore(cachedCore()) || loadCore(QDir(bundledDirectory()).filePath("yt-chatterino-obs-core.dll"));
+    return loadCore(cachedCore()) || loadCore(QDir(bundledDirectory()).filePath("tagapo-obs-core.dll"));
 }
 extern "C" __declspec(dllexport) void obs_module_unload() {
     if (implementation) {

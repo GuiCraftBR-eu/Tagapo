@@ -19,8 +19,8 @@ O instalador copia, sem sobrescrever ou excluir, as configurações do aplicativ
 Para conferir ou desativar as verificações:
 
 ```sh
-systemctl --user status yt-chatterino-flatpak-update.timer
-systemctl --user disable --now yt-chatterino-flatpak-update.timer
+systemctl --user status tagapo-flatpak-update.timer
+systemctl --user disable --now tagapo-flatpak-update.timer
 ```
 
 Os pacotes não são publicados no Flathub. O plugin exige a versão Flatpak do OBS Studio 33 ou superior; não funciona no OBS nativo.

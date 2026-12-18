@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.2 — Tagapo
+
+- GitHub releases, documentation and the signed Firefox update feed now use GuiCraftBR-eu/Tagapo.
+- Windows, Linux and browser icons use the transparent parrot. The Windows dock and app packages ship with Tagapo filenames.
+- The app preserves existing accounts, settings, shortcuts and OBS layouts. Fresh installs use Tagapo profile names. The Linux installer refreshes the automatic update timer.
+- Users on 3.0.0 or earlier can upgrade manually. Installations on 3.0.1 can use the built-in updater.
+
 ## 3.0.1 — Repository migration
 
 - The desktop app, Windows OBS dock and Linux installer use GitHub's stable repository ID to find releases. Future downloads must match the Tagapo repository and exact package name.

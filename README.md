@@ -15,9 +15,7 @@
 
 </div>
 
-> **Mudança de endereço** — Instale a versão 3.0.1 pelo app e reinicie o OBS após a atualização do painel. No Linux, execute o novo instalador uma vez. [Veja as instruções e o prazo de 24 horas](https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/tag/v3.0.1).
->
-> Para uma instalação nova, escolha os arquivos **Tagapo** abaixo. Os arquivos com o nome antigo na página da versão atendem aos atualizadores anteriores.
+> **Atualizando de uma versão anterior?** A partir da 3.0.1, use o atualizador do Tagapo. Se ainda estiver na 3.0.0 ou em uma versão anterior, instale a nova versão pelos links abaixo. Mantenha seus dados de usuário. No Linux, execute o instalador mais recente uma vez para atualizar o serviço automático.
 
 Acompanhe cada canal em uma aba, divida a tela em painéis ou junte as mensagens de uma mesma live transmitida em várias plataformas. No chat misturado, você escolhe em qual canal responder.
 
@@ -25,7 +23,7 @@ O aplicativo tem interface em português do Brasil e inglês. Se quiser trocar o
 
 ## Baixar e instalar
 
-| Onde usar | [Versão 3.0.1][release] | Como instalar |
+| Onde usar | [Versão 3.0.2][release] | Como instalar |
 | --- | --- | --- |
 | Windows 11 · 64 bits | [Aplicativo portátil][windows] | Extraia o ZIP inteiro. Abra `Tagapo.exe` sem movê-lo da pasta. |
 | Linux · x86_64 | [Instalador Flatpak][installer] | Instale Flatpak e Python 3. Na pasta do download, execute `python3 Tagapo-Flatpak-Install.py --app`. |
@@ -89,7 +87,7 @@ Com a extensão instalada e a live aberta no navegador, você pode ver mensagens
 
 O painel reúne os chats dos seus canais no OBS Studio 33 ou superior.
 
-- **Windows** — Feche o OBS, extraia o [ZIP do plugin][obs-windows] e coloque a pasta `yt-chatterino-obs` em `%PROGRAMDATA%\obs-studio\plugins`. Se usa o OBS portátil, coloque-a na pasta `plugins` dessa instalação.
+- **Windows** — Feche o OBS, extraia o [ZIP do plugin][obs-windows] e coloque a pasta `tagapo-obs` em `%PROGRAMDATA%\obs-studio\plugins`. Se usa o OBS portátil, coloque-a na pasta `plugins` dessa instalação. Se estiver atualizando manualmente, mova a pasta antiga do painel para fora de plugins antes de extrair a nova.
 - **Linux** — Instale o OBS Studio pelo Flathub. Na pasta do [instalador][installer], execute `python3 Tagapo-Flatpak-Install.py --obs`. Para instalar também o aplicativo, use `--both` no lugar de `--obs`. O plugin exige a edição Flatpak do OBS.
 
 Abra o OBS e ative **Painéis → Tagapo**. Conecte as contas em **Configurações → Contas** no próprio painel. O OBS mantém os acessos separados do aplicativo. No YouTube, o canal precisa estar ao vivo para o chat aparecer.
@@ -141,13 +139,13 @@ O histórico recente da Twitch depende de um serviço externo. A leitura da Kick
 
 O Tagapo é um projeto independente inspirado no Chatterino. Não tem vínculo oficial com o YouTube, o Google, a Twitch, a Amazon, a Kick ou a equipe do Chatterino. As marcas e os conteúdos de terceiros pertencem aos respectivos titulares.
 
-[latest]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/latest
-[release]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/tag/v3.0.1
-[windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.1/Tagapo-Windows11-3.0.1.zip
-[installer]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.1/Tagapo-Flatpak-Install.py
-[flatpak]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.1/Tagapo-Linux-3.0.1.flatpak
-[firefox]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.1/Tagapo-Firefox-3.0.0.xpi
-[source]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.1/Tagapo-Cpp-Source-3.0.1.zip
-[obs-windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.1/Tagapo-OBS-Windows-3.0.1.zip
-[issues]: https://github.com/GuiCraftBR-eu/YT-Chatterino/issues
-[releases]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases
+[latest]: https://github.com/GuiCraftBR-eu/Tagapo/releases/latest
+[release]: https://github.com/GuiCraftBR-eu/Tagapo/releases/tag/v3.0.2
+[windows]: https://github.com/GuiCraftBR-eu/Tagapo/releases/download/v3.0.2/Tagapo-Windows11-3.0.2.zip
+[installer]: https://github.com/GuiCraftBR-eu/Tagapo/releases/download/v3.0.2/Tagapo-Flatpak-Install.py
+[flatpak]: https://github.com/GuiCraftBR-eu/Tagapo/releases/download/v3.0.2/Tagapo-Linux-3.0.2.flatpak
+[firefox]: https://github.com/GuiCraftBR-eu/Tagapo/releases/download/v3.0.2/Tagapo-Firefox-3.0.2.xpi
+[source]: https://github.com/GuiCraftBR-eu/Tagapo/releases/download/v3.0.2/Tagapo-Cpp-Source-3.0.2.zip
+[obs-windows]: https://github.com/GuiCraftBR-eu/Tagapo/releases/download/v3.0.2/Tagapo-OBS-Windows-3.0.2.zip
+[issues]: https://github.com/GuiCraftBR-eu/Tagapo/issues
+[releases]: https://github.com/GuiCraftBR-eu/Tagapo/releases

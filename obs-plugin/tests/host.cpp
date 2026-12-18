@@ -48,8 +48,8 @@ int main(int argc, char **argv) {
     }
     QTimer timer; int attempts = 0; DWORD childPid = 0;
     QObject::connect(&timer, &QTimer::timeout, &host, [&] {
-        auto *dock = host.findChild<QWidget *>("yt-chatterino-obs-dock");
-        auto *container = dock ? dock->findChild<QWidget *>("yt-chatterino-foreign-window") : nullptr;
+        auto *dock = host.findChild<QWidget *>("tagapo-obs-dock");
+        auto *container = dock ? dock->findChild<QWidget *>("tagapo-foreign-window") : nullptr;
         auto *outer = host.findChild<QDockWidget *>("yt-chatterino-mixed-chat");
         ForeignWindow foreign{GetCurrentProcessId(), 0, nullptr};
         if (container && host.winId())

@@ -20,8 +20,9 @@ APP_ID = 'io.github.GuiCraftBR_eu.YTChatterino'
 OBS_ID = 'com.obsproject.Studio.Plugin.YTChatterino'
 MAX_BYTES = 256 * 1024 * 1024
 HOME_DIR = Path.home()
-CONFIG = HOME_DIR / '.config/yt-chatterino-flatpak-updater'
-INSTALL_DIR = HOME_DIR / '.local/share/yt-chatterino-flatpak-updater'
+CONFIG = HOME_DIR / '.config/tagapo-flatpak-updater'
+LEGACY_STATE = HOME_DIR / '.config/yt-chatterino-flatpak-updater/state.json'
+INSTALL_DIR = HOME_DIR / '.local/share/tagapo-flatpak-updater'
 SYSTEMD = HOME_DIR / '.config/systemd/user'
 STATE_FILE = CONFIG / 'state.json'
 
@@ -100,12 +101,21 @@ def migrate_legacy(component):
     """Copy settings once, without deleting or overwriting either profile."""
     if component == 'app':
         source = HOME_DIR
-        destination = HOME_DIR / '.var/app' / APP_ID / 'config/YT-Chatterino'
+        config = HOME_DIR / '.var/app' / APP_ID / 'config'
+        child = ''
     else:
-        source = HOME_DIR / '.config/YT-Chatterino/OBS'
-        destination = HOME_DIR / '.var/app/com.obsproject.Studio/config/YT-Chatterino/OBS'
-    for name in ('.ytchatterino.json', '.ytchatterino_quota.json'):
-        old, new = source / name, destination / name
+        source = HOME_DIR / '.config/Tagapo/OBS'
+        if not (source / '.tagapo.json').exists():
+            source = HOME_DIR / '.config/YT-Chatterino/OBS'
+        config = HOME_DIR / '.var/app/com.obsproject.Studio/config'
+        child = 'OBS'
+    destination = config / 'Tagapo' / child
+    previous = config / 'YT-Chatterino' / child
+    if (previous / '.ytchatterino.json').exists():
+        return
+    prefix = '.tagapo' if (source / '.tagapo.json').is_file() else '.ytchatterino'
+    for suffix in ('.json', '_quota.json'):
+        old, new = source / (prefix + suffix), destination / ('.tagapo' + suffix)
         if not old.is_file() or new.exists():
             continue
         destination.mkdir(parents=True, exist_ok=True)
@@ -137,7 +147,7 @@ def update(state, release):
             raise ValueError(f'Refusing to downgrade {component}.')
         if versions.get(component) == version and installed(app_id):
             continue
-        with tempfile.TemporaryDirectory(prefix='yt-chatterino-flatpak-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='tagapo-flatpak-') as temporary:
             path = Path(temporary) / assets[component]['name']
             download(assets[component], path)
             subprocess.run(['flatpak', 'install', '--user', '--noninteractive', '--reinstall', str(path)], check=True)
@@ -161,14 +171,17 @@ def setup_timer():
         os.replace(temporary, target)
     service = ('[Unit]\nDescription=Update Tagapo Flatpaks\n'
                '[Service]\nType=oneshot\nExecStart=/usr/bin/env python3 '
-               '"%h/.local/share/yt-chatterino-flatpak-updater/updater.py" --update\n')
+               '"%h/.local/share/tagapo-flatpak-updater/updater.py" --update\n')
     timer = ('[Unit]\nDescription=Check Tagapo Flatpak updates\n'
              '[Timer]\nOnBootSec=5min\nOnUnitActiveSec=6h\nPersistent=true\n'
              '[Install]\nWantedBy=timers.target\n')
-    atomic_write(SYSTEMD / 'yt-chatterino-flatpak-update.service', service)
-    atomic_write(SYSTEMD / 'yt-chatterino-flatpak-update.timer', timer)
+    atomic_write(SYSTEMD / 'tagapo-flatpak-update.service', service)
+    atomic_write(SYSTEMD / 'tagapo-flatpak-update.timer', timer)
     subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
-    subprocess.run(['systemctl', '--user', 'enable', '--now', 'yt-chatterino-flatpak-update.timer'], check=True)
+    subprocess.run(['systemctl', '--user', 'enable', '--now', 'tagapo-flatpak-update.timer'], check=True)
+    old = SYSTEMD / 'yt-chatterino-flatpak-update.service'
+    if old.is_file() and '%h/.local/share/yt-chatterino-flatpak-updater/updater.py' in old.read_text(encoding='utf8'):
+        subprocess.run(['systemctl', '--user', 'disable', '--now', 'yt-chatterino-flatpak-update.timer'], check=True)
 
 
 def main():
@@ -188,7 +201,8 @@ def main():
         except BlockingIOError:
             print('Another update is already running.')
             return
-        state = json.loads(STATE_FILE.read_text(encoding='utf8')) if STATE_FILE.exists() else {}
+        previous = STATE_FILE if STATE_FILE.exists() else LEGACY_STATE
+        state = json.loads(previous.read_text(encoding='utf8')) if previous.exists() else {}
         if not args.update:
             selected = ['app', 'obs'] if args.both else ['app' if args.app else 'obs']
             state['components'] = sorted(set(state.get('components', [])) | set(selected))
@@ -198,6 +212,8 @@ def main():
                 raise ValueError('Release metadata is too large.')
         update(state, json.loads(raw))
         if not args.update:
+            # Also persist a migrated selection when all bundles are already current.
+            atomic_write(STATE_FILE, json.dumps(state, indent=2) + '\n')
             setup_timer()
             print('Automatic update checks are enabled for this user.')
 

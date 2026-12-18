@@ -1419,7 +1419,7 @@ QWidget *SettingsWindow::updatesPage() {
         l->addWidget(text(main->cfg, "The OBS Flatpak extension is updated outside OBS. Restart OBS after an update.", true));
 #endif
         l->addWidget(action(main->cfg, "Open releases…", w, [] {
-            QDesktopServices::openUrl(QUrl("https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/latest"));
+            QDesktopServices::openUrl(QUrl("https://github.com/" + Repo + "/releases/latest"));
         }));
         l->addStretch();
         return w;

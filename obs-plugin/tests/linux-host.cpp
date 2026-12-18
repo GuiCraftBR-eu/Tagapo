@@ -36,7 +36,7 @@ int main(int argc, char **argv) {
     auto load = reinterpret_cast<bool (*)()>(dlsym(module, "obs_module_load"));
     auto unload = reinterpret_cast<void (*)()>(dlsym(module, "obs_module_unload"));
     if (!load || !unload || !load() || !dock || !dock->widget()) return 5;
-    if (dock->windowTitle() != "Tagapo" || dock->widget()->objectName() != "yt-chatterino-obs-dock" || app.applicationName() != "OBS fixture") return 6;
+    if (dock->windowTitle() != "Tagapo" || dock->widget()->objectName() != "tagapo-obs-dock" || app.applicationName() != "OBS fixture") return 6;
     window.show(); app.processEvents();
     window.resize(700, 500); app.processEvents();
     if (dock->widget()->width() <= 0 || dock->widget()->height() <= 0) return 7;

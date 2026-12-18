@@ -18,12 +18,12 @@ with tempfile.TemporaryDirectory(prefix='yt-obs-cache-test-') as temporary:
     root = temp / 'updates'
     directory = '9.8.7-12345678-1234-4234-8234-123456789abc'
     staged = root / directory
-    shutil.copytree(temp / 'package/yt-chatterino-obs', staged)
+    shutil.copytree(temp / 'package/tagapo-obs', staged)
     manifest = staged / 'data/sidecar/update-manifest.json'
     data = json.loads(manifest.read_text(encoding='utf8'))
     data['version'] = '9.8.7'
     manifest.write_text(json.dumps(data), encoding='utf8')
-    digest = hashlib.sha256((staged / 'yt-chatterino-obs-core.dll').read_bytes()).hexdigest()
+    digest = hashlib.sha256((staged / 'tagapo-obs-core.dll').read_bytes()).hexdigest()
     (root / 'current.json').write_text(json.dumps({'directory': directory, 'version': '9.8.7', 'core_sha256': digest}), encoding='utf8')
     isolated = temp / 'loader'
     isolated.mkdir()

@@ -1,7 +1,7 @@
 TAGAPO — WINDOWS 11 x64
 
-O YT-Chatterino agora se chama Tagapo. As configurações e contas existentes continuam disponíveis.
-Os pacotes com o nome antigo permitem a atualização automática das versões anteriores.
+A versão 3.0.1 já aceita atualizações automáticas. Se estiver na 3.0.0 ou em uma versão anterior,
+instale o pacote atual e mantenha seus dados de usuário.
 
 1. Baixe o ZIP Tagapo-Windows11 na versão mais recente do GitHub.
 2. Clique com o botão direito no ZIP e escolha Extrair Tudo. Abra a pasta Tagapo extraída.
@@ -10,7 +10,7 @@ Os pacotes com o nome antigo permitem a atualização automática das versões a
 
 PAINEL PARA OBS STUDIO
 O plugin separado para Windows exige OBS Studio 33 ou mais recente. Feche o OBS e extraia
-a pasta yt-chatterino-obs do ZIP do plugin para %PROGRAMDATA%\obs-studio\plugins.
+a pasta tagapo-obs do ZIP do plugin para %PROGRAMDATA%\obs-studio\plugins.
 No OBS portátil, use a pasta plugins da instalação. Reinicie o OBS e ative Painéis >
 Tagapo. Conecte suas contas em Configurações > Contas no próprio painel.
 Elas são separadas das contas do aplicativo. Os canais ficam juntos em um único chat.
@@ -138,7 +138,7 @@ em teste podem exigir novo acesso após sete dias. O histórico recente da Twitc
 e pode ficar indisponível. As conversas incluem somente mensagens retidas. GIFs recebidos da Twitch
 são exibidos; o envio de GIFs é feito pelo navegador da Twitch. Mudanças no site do YouTube podem interromper a leitura.
 Esta versão não possui assinatura digital: o Windows pode mostrar um aviso de editor desconhecido. Não desative
-suas ferramentas de segurança. Baixe somente em https://github.com/GuiCraftBR-eu/YT-Chatterino/releases
+suas ferramentas de segurança. Baixe somente em https://github.com/GuiCraftBR-eu/Tagapo/releases
 Os avisos das bibliotecas ficam em Licenses. O código-fonte e as instruções de compilação estão no repositório do GitHub.
 
 GOOGLE: ACESSO BLOQUEADO (403 / access_denied)
@@ -148,4 +148,4 @@ adicionar a conta Google exata usada no login e salvar. Em Contas, cancele o log
 pendente e tente novamente. Você também pode configurar seu próprio projeto/JSON.
 Reinstalar o aplicativo não altera a lista de testadores. Para uso público do mesmo
 cliente OAuth, siga os requisitos de publicação/verificação do Google.
-Guia: https://github.com/GuiCraftBR-eu/YT-Chatterino/blob/main/docs/GOOGLE-LOGIN.md
+Guia: https://github.com/GuiCraftBR-eu/Tagapo/blob/main/docs/GOOGLE-LOGIN.md

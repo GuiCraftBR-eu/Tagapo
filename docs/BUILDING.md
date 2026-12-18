@@ -51,7 +51,7 @@ Official Linux releases use Flatpak for both the app and the OBS extension. The 
 
 ## Test with an isolated profile
 
-Start the app with `--profile /absolute/directory` to use a separate `.ytchatterino.json` file and a dedicated store for the profile’s encrypted credentials. Test fixtures never require real tokens. Keep private profiles and OAuth JSON files out of Git.
+Start the app with `--profile /absolute/directory` to use a separate `.tagapo.json` file and a dedicated store for the profile’s encrypted credentials. Test fixtures never require real tokens. Keep private profiles and OAuth JSON files out of Git.
 
 ## Code structure
 
@@ -69,6 +69,6 @@ CMake sets `APP_VERSION` from the project version in `CMakeLists.txt`.
 
 ## Reproduce the 2.1.0 benchmark
 
-Add `-DBUILD_BENCHMARKS=ON` to the `cmake -S . -B build` command to enable the optional `chatterino_benchmark` target. It uses the production interface and renderer with an isolated profile and no network access. The benchmark executable is excluded from release packages.
+Add `-DBUILD_BENCHMARKS=ON` to the `cmake -S . -B build` command to enable the optional `tagapo_benchmark` target. It uses the production interface and renderer with an isolated profile and no network access. The benchmark executable is excluded from release packages.
 
 Only the scripts in `benchmarks/` that compare results with version 1.3.0 require Python with Tk. Version 2.1.0 uses C++ and Qt. See the [1.3.0 and 2.1.0 benchmark report (in Portuguese)](BENCHMARK-1.3.0-2.1.0.md) for the method, limitations, and commands.

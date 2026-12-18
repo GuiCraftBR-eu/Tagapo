@@ -281,7 +281,7 @@ bool Updater::copyTree(const QString &from, const QString &to, QString *error) {
 void Updater::prepare(QByteArray bytes) {
     const QString target = QCoreApplication::applicationDirPath();
     const QString container = QFileInfo(target).dir().absoluteFilePath(
-        ".ytchatterino-update-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
+        ".tagapo-update-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
     if (!QDir().mkpath(container)) {
         error = "The app folder is not writable. Extract the app to a writable folder.";
         busy = false;
@@ -419,7 +419,7 @@ void Updater::prepare(QByteArray bytes) {
                                         {"parent_pid", QCoreApplication::applicationPid()},
                                         {"profile", cfg->home},
                                         {"backup", QFileInfo(target).dir().absoluteFilePath(
-                                                       ".ytchatterino-backup-" +
+                                                       ".tagapo-backup-" +
                                                        QUuid::createUuid().toString(QUuid::WithoutBraces))}};
                                     QString path = container + "/update.json";
                                     if (!writeObject(path, manifest) ||
@@ -508,15 +508,18 @@ bool Updater::validTransaction(const QJsonObject &m, const QString &path, bool s
     QString target = QDir::cleanPath(str(m["target"])), stage = QDir::cleanPath(str(m["stage"])),
             container = QDir::cleanPath(str(m["container"])), backup = QDir::cleanPath(str(m["backup"]));
     QFileInfo manifest(path), backupInfo(backup);
+    // Only accept the previous updater's staging names when acknowledging its completed install.
+    const QString prefix = !staged && QFileInfo(container).fileName().startsWith(".ytchatterino-update-")
+                               ? ".ytchatterino" : ".tagapo";
     if (m["kind"].toString() != "windows" || manifest.fileName() != "update.json" || manifest.isSymLink() ||
         !samePath(manifest.absolutePath(), container) ||
-        !QFileInfo(container).fileName().startsWith(".ytchatterino-update-") || !plainDirectory(container) ||
+        !QFileInfo(container).fileName().startsWith(prefix + "-update-") || !plainDirectory(container) ||
         !plainDirectory(target) ||
         !samePath(QFileInfo(target).absolutePath(), QFileInfo(container).absolutePath()) ||
         samePath(target, QDir(target).rootPath()) || !QDir::isAbsolutePath(stage) ||
         !stage.startsWith(container + '/') || !safePath(QDir(container).relativeFilePath(stage)) ||
         !samePath(backupInfo.absolutePath(), QFileInfo(target).absolutePath()) ||
-        !backupInfo.fileName().startsWith(".ytchatterino-backup-") || !validVersion(str(m["version"]))) {
+        !backupInfo.fileName().startsWith(prefix + "-backup-") || !validVersion(str(m["version"]))) {
         return false;
     }
     if (staged && (!plainDirectory(stage) || backupInfo.exists() || backupInfo.isSymLink())) {

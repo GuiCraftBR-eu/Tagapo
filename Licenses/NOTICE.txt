@@ -19,7 +19,7 @@ are in the repository. No library replacement is blocked by the updater or app.
 The MinGW GCC 13.1 runtime uses the GCC Runtime Library Exception, GPL3/LGPL3,
 and the accompanying MinGW-w64/winpthreads terms. Copies are included here.
 
-Application source: https://github.com/GuiCraftBR-eu/YT-Chatterino
+Application source: https://github.com/GuiCraftBR-eu/Tagapo
 The project owner has not selected a general application-source license.
 These library licenses do not assign the owner's application/artwork rights.
 Twitch/YouTube/provider artwork and emotes belong to their respective owners.

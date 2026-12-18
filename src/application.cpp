@@ -126,8 +126,9 @@ MainWindow::MainWindow(QString profile, bool testing, bool obsDock, bool embedde
     // Reuse a 2.x image cache without moving it while another client might be open.
     const auto legacyCache = QString(defaultCache).replace("/Tagapo/Tagapo", "/YT-Chatterino/YT-Chatterino");
     if (QDir(legacyCache).exists("images")) defaultCache = legacyCache;
-    const bool isolatedProfile = testing || !profile.isEmpty() || !qEnvironmentVariableIsEmpty("YTCHATTERINO_DATA_DIR");
-    const auto cacheRoot = isolatedProfile || defaultCache.isEmpty() ? QDir(cfg.home).filePath(".ytchatterino-cache") : defaultCache;
+    const bool isolatedProfile = testing || !profile.isEmpty() || !qEnvironmentVariableIsEmpty("TAGAPO_DATA_DIR") ||
+                                 !qEnvironmentVariableIsEmpty("YTCHATTERINO_DATA_DIR");
+    const auto cacheRoot = isolatedProfile || defaultCache.isEmpty() ? cfg.profileFile("-cache") : defaultCache;
     images.setDiskCacheDirectory(QDir(cacheRoot).filePath("images"));
     accounts.persistenceEnabled = !testing;
     accounts.window = this;
@@ -1775,8 +1776,8 @@ void MainWindow::showVod() {
 #ifdef Q_OS_WIN
         const auto path = app.filePath("browser-extension");
 #else
-        const QString extension = QStringLiteral("/app/plugins/YTChatterino/share/yt-chatterino/browser-extension");
-        const auto path = obsDockMode && QFileInfo::exists(extension) ? extension : app.filePath("../share/yt-chatterino/browser-extension");
+        const QString extension = QStringLiteral("/app/plugins/YTChatterino/share/tagapo/browser-extension");
+        const auto path = obsDockMode && QFileInfo::exists(extension) ? extension : app.filePath("../share/tagapo/browser-extension");
 #endif
         QDesktopServices::openUrl(QUrl::fromLocalFile(QDir::cleanPath(path)));
     }

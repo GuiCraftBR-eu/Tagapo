@@ -30,16 +30,16 @@ QString sidecarPath() {
     const DWORD length = GetModuleFileNameW(module, path, DWORD(std::size(path)));
     if (!length || length >= std::size(path)) return {};
     QDir root = QFileInfo(QString::fromWCharArray(path, int(length))).absoluteDir();
-    const QString current = root.filePath("data/sidecar/YT-Chatterino.exe");
+    const QString current = root.filePath("data/sidecar/Tagapo.exe");
     if (QFileInfo::exists(current)) return current;
     if (!root.cdUp() || !root.cdUp()) return {};
-    return root.filePath("data/obs-plugins/yt-chatterino-obs/sidecar/YT-Chatterino.exe");
+    return root.filePath("data/obs-plugins/tagapo-obs/sidecar/Tagapo.exe");
 }
 
 class ChatDock final : public QWidget {
   public:
     explicit ChatDock(QWidget *parent = nullptr) : QWidget(parent) {
-        setObjectName("yt-chatterino-obs-dock");
+        setObjectName("tagapo-obs-dock");
         setMinimumSize(220, 160);
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0); layout->setSpacing(0);
@@ -123,7 +123,7 @@ class ChatDock final : public QWidget {
         if (!foreign) { fail(tr("Could not attach the Tagapo window.")); return; }
         native = handle;
         container = QWidget::createWindowContainer(foreign, this);
-        container->setObjectName("yt-chatterino-foreign-window");
+        container->setObjectName("tagapo-foreign-window");
         container->setFocusPolicy(Qt::StrongFocus);
         layout()->addWidget(container); notice->hide(); retry->hide(); timer.stop();
         qInfo("[Tagapo OBS] Mixed chat attached.");

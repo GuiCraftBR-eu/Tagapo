@@ -20,7 +20,7 @@ def main():
         raise SystemExit('OBS dock is not a Windows DLL.')
     args.output.mkdir(parents=True, exist_ok=True)
     destination = args.output / f'Tagapo-OBS-Windows-{args.version}.zip'
-    forbidden = ('client_secret', 'google-oauth-client', '.ytchatterino', 'credentials', '.dpapi')
+    forbidden = ('client_secret', 'google-oauth-client', '.ytchatterino', '.tagapo', 'credentials', '.dpapi')
     with zipfile.ZipFile(args.windows_zip) as source:
         names = source.namelist()
         if len(names) != len(set(names)) or source.testzip():
@@ -40,8 +40,8 @@ def main():
 
         info = f'''Tagapo {args.version} para OBS Studio 33 ou mais recente (Windows 64 bits)
 
-1. Feche o OBS Studio.
-2. Extraia a pasta yt-chatterino-obs deste ZIP para:
+1. Feche o OBS Studio. Se estiver substituindo um plugin antigo manualmente, mova a pasta antiga para fora da pasta plugins antes de instalar.
+2. Extraia a pasta tagapo-obs deste ZIP para:
    %PROGRAMDATA%\\obs-studio\\plugins\\
    No OBS portatil, use a pasta plugins dentro da instalacao portatil.
 3. Abra o OBS e ative Paineis > Tagapo.
@@ -53,19 +53,12 @@ O aplicativo independente possui seu proprio atualizador.
 No Linux, instale a extensao Flatpak para o OBS Flatpak pela pagina de lancamentos.
 '''
         with zipfile.ZipFile(destination, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as out:
-            root = 'yt-chatterino-obs/'
-            out.writestr(root + 'yt-chatterino-obs.dll', plugin)
-            out.writestr(root + 'yt-chatterino-obs-core.dll', core)
+            root = 'tagapo-obs/'
+            out.writestr(root + 'tagapo-obs.dll', plugin)
+            out.writestr(root + 'tagapo-obs-core.dll', core)
             out.writestr(root + 'LEIA-ME-OBS.txt', info.encode('utf-8'))
-            # The installed OBS loader also checks this path after a cached upgrade.
-            manifest['files'] = ['YT-Chatterino.exe' if item == 'Tagapo.exe' else item for item in relative]
             for name, path in zip(names, relative):
-                payload = source.read(name)
-                if path == 'update-manifest.json':
-                    payload = (json.dumps(manifest, indent=2) + '\n').encode()
-                if path == 'Tagapo.exe':
-                    path = 'YT-Chatterino.exe'
-                out.writestr(root + 'data/sidecar/' + path, payload)
+                out.writestr(root + 'data/sidecar/' + path, source.read(name))
     with zipfile.ZipFile(destination) as check:
         if check.testzip():
             raise SystemExit('OBS archive failed its integrity check.')

@@ -27,6 +27,6 @@ jobs:
         with:
           name: Tagapo-OBS-Compiler-Check
           path: |
-            obs-build/Release/yt-chatterino-obs.dll
+            obs-build/Release/tagapo-obs.dll
             obs-build/Release/obs-frontend-api.dll
             obs-build/Release/obs-dock-fixture.exe

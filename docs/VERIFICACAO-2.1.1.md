@@ -2,7 +2,7 @@
 
 A suíte nativa no Windows executou **102 casos/linhas de dados**, sem falhas ou testes ignorados, com Qt 6.8.3 e MinGW 13.1. Os testes usam perfis isolados e transportes simulados para envio, moderação e alterações de canal. Nenhuma mensagem ou ação de moderação real é necessária para executá-los.
 
-O trabalho da [PR #1](https://github.com/GuiCraftBR-eu/YT-Chatterino/pull/1) foi mantido e verificado: a suíte cobre recusa `access_denied`, outros erros de autorização, estado OAuth incorreto, limpeza do login pendente, preservação do acesso anterior e ajuda em português. A [PR #2](https://github.com/GuiCraftBR-eu/YT-Chatterino/pull/2) forneceu os ajustes de interface e do tutorial desta versão.
+O trabalho da [PR #1](https://github.com/GuiCraftBR-eu/Tagapo/pull/1) foi mantido e verificado: a suíte cobre recusa `access_denied`, outros erros de autorização, estado OAuth incorreto, limpeza do login pendente, preservação do acesso anterior e ajuda em português. A [PR #2](https://github.com/GuiCraftBR-eu/Tagapo/pull/2) forneceu os ajustes de interface e do tutorial desta versão.
 
 As novas verificações cobrem a abertura do resultado correto após mover uma aba, a mensagem removida do histórico, botões para limpar buscas e o texto obrigatório de usuários de teste em inglês e português. O tutorial também foi renderizado e inspecionado em uma janela de teste com perfil isolado.
 
