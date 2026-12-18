@@ -86,7 +86,7 @@ bool loadCore(const QString &path) {
 
 extern "C" __declspec(dllexport) void obs_module_set_pointer(void *pointer) { modulePointer = pointer; }
 extern "C" __declspec(dllexport) unsigned int obs_module_ver() { return 33u << 24; }
-extern "C" __declspec(dllexport) const char *obs_module_description() { return "YT-Chatterino mixed chat dock"; }
+extern "C" __declspec(dllexport) const char *obs_module_description() { return "Tagapo mixed chat dock"; }
 extern "C" __declspec(dllexport) bool obs_module_load() {
     return loadCore(cachedCore()) || loadCore(QDir(bundledDirectory()).filePath("yt-chatterino-obs-core.dll"));
 }

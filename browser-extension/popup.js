@@ -1,4 +1,5 @@
 const api = globalThis.browser || globalThis.chrome;
+document.getElementById("version").textContent = "v" + api.runtime.getManifest().version;
 const statusLabel = document.getElementById("status");
 const pt = (navigator.language || "").toLowerCase().startsWith("pt");
 const replace = document.getElementById("replace-chat"), form = document.getElementById("pair-browser");
@@ -12,7 +13,7 @@ const translations = {"Waiting for the app":"Aguardando o aplicativo", "Connecti
   "Browser chat active":"Chat do navegador ativo"};
 if (pt) {
   document.documentElement.lang = "pt-BR";
-  document.getElementById("intro").textContent = "Selecione YT-Chatterino na página de uma live ou de um VOD para trocar de chat.";
+  document.getElementById("intro").textContent = "Selecione Tagapo na página de uma live ou de um VOD para trocar de chat.";
   document.getElementById("privacy").textContent = "O chat de um único site usa as mensagens e a conta conectada nesse site. Pareie o aplicativo para procurar e vincular outros canais ao vivo.";
   document.getElementById("pairing-label").textContent = "Parear aplicativo para chats mistos";
   document.getElementById("replace-label").textContent = "Substituir automaticamente chat ao vivo e replay de VOD";
@@ -46,6 +47,7 @@ forget.addEventListener("click", async () => {
 async function refresh() {
   const result = await api.runtime.sendMessage({type:"vod-status"});
   const state = result?.status || "Waiting for a stream";
+  statusLabel.dataset.active = String(state === "Connected" || state === "Browser chat active");
   statusLabel.textContent = (pt ? (translations[state] || state) : state) + (result?.count ? ` · ${result.count}` : "");
   pairStatus.textContent = !hasCode ? "" : result?.pairingFailed
     ? (pt ? "Código recusado. Gere outro código no aplicativo." : "Code rejected. Generate a new code in the desktop app.")

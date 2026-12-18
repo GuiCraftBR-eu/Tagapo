@@ -280,7 +280,7 @@ QIcon platformIcon(const QString &platform) {
         g.setFont(QFont("Segoe UI", 17, QFont::Black));
         g.drawText(p.rect(), Qt::AlignCenter, "K");
     } else {
-        g.setPen(QColor("#4a9cdb"));
+        g.setPen(QColor("#54dfbf"));
         g.setFont(QFont("Segoe UI", 18, QFont::Bold));
         g.drawText(p.rect(), Qt::AlignCenter, "≋");
     }
@@ -288,11 +288,14 @@ QIcon platformIcon(const QString &platform) {
 }
 
 void configureApplication(QApplication &app) {
-    app.setApplicationName("YT-Chatterino");
-    app.setApplicationDisplayName(QStringLiteral("YT-Chatterino " APP_VERSION "v"));
+    app.setApplicationName("Tagapo");
+#ifdef Q_OS_LINUX
+    app.setDesktopFileName("io.github.GuiCraftBR_eu.YTChatterino");
+#endif
+    app.setApplicationDisplayName(QStringLiteral("Tagapo v" APP_VERSION));
     app.setApplicationVersion(APP_VERSION);
-    app.setOrganizationName("YT-Chatterino");
-    app.setWindowIcon(QIcon(":/ytchatterino.ico"));
+    app.setOrganizationName("Tagapo");
+    app.setWindowIcon(QIcon(":/tagapo.ico"));
     app.setStyle("Fusion");
     QPalette palette;
     palette.setColor(QPalette::Window, QColor("#000000"));
@@ -302,26 +305,26 @@ void configureApplication(QApplication &app) {
     palette.setColor(QPalette::Text, QColor("#efeff1"));
     palette.setColor(QPalette::Button, QColor("#181818"));
     palette.setColor(QPalette::ButtonText, QColor("#efeff1"));
-    palette.setColor(QPalette::Highlight, QColor("#365f85"));
+    palette.setColor(QPalette::Highlight, QColor("#185e57"));
     palette.setColor(QPalette::HighlightedText, Qt::white);
     palette.setColor(QPalette::ToolTipBase, QColor("#181818"));
     palette.setColor(QPalette::ToolTipText, QColor("#efeff1"));
     app.setPalette(palette);
     app.setStyleSheet("QMainWindow,QDialog{background:#000;color:#efeff1;} "
                       "QLineEdit,QTextEdit,QPlainTextEdit,QSpinBox,QDoubleSpinBox,QComboBox{background:#111;"
-                      "color:#efeff1;border:1px solid #333;padding:3px;selection-background-color:#365f85;} "
+                      "color:#efeff1;border:1px solid #333;padding:3px;selection-background-color:#185e57;} "
                       "QPushButton,QToolButton{background:#181818;color:#efeff1;border:0;padding:5px;} "
                       "QPushButton:hover,QToolButton:hover{background:#303030;} "
                       "QPushButton:pressed,QToolButton:pressed{background:#3b3b3b;} "
                       "QPushButton:disabled,QToolButton:disabled{color:#707078;} "
                       "QLineEdit:focus,QTextEdit:focus,QPlainTextEdit:focus,QSpinBox:focus,"
-                      "QDoubleSpinBox:focus,QComboBox:focus{border:1px solid #4a9cdb;} "
+                      "QDoubleSpinBox:focus,QComboBox:focus{border:1px solid #54dfbf;} "
                       "QToolTip{background:#202024;color:#efeff1;border:1px solid #555;padding:5px;} "
                       "QTabWidget::pane{border:0;} "
                       "QTabBar::tab{background:#000;color:#ccc;padding:5px 10px;border-top:2px solid "
                       "transparent;} QTabBar::tab:hover:!selected{background:#151518;color:#fff;} "
                       "QTabBar::tab:selected{background:#181818;color:#fff;border-top:2px "
-                      "solid #4a9cdb;} QScrollBar:vertical{background:#000;width:9px;} "
+                      "solid #54dfbf;} QScrollBar:vertical{background:#000;width:9px;} "
                       "QScrollBar::handle:vertical{background:#242424;min-height:24px;} "
                       "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;} "
                       "QSplitter::handle{background:#292929;width:3px;height:3px;} "

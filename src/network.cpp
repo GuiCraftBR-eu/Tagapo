@@ -37,7 +37,7 @@ void Network::bytes(QUrl url, BytesCallback done, QByteArray method, QByteArray 
     // Avoid sharing a stalled HTTP/2 connection between 7TV animations and still previews.
     if (url.host().compare("cdn.7tv.app", Qt::CaseInsensitive) == 0)
         request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-    request.setRawHeader("User-Agent", "YT-Chatterino/" APP_VERSION);
+    request.setRawHeader("User-Agent", "Tagapo/" APP_VERSION);
     request.setRawHeader("Accept-Language", "en-US,en;q=0.9");
     for (auto i = headers.begin(); i != headers.end(); ++i) {
         request.setRawHeader(i.key(), i.value());

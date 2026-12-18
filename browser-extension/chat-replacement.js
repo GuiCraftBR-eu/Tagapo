@@ -33,9 +33,9 @@
       if (panel.clientHeight < 60 || panel.clientWidth < 120 ||
           panel.closest('[hidden], [aria-hidden="true"], [collapsed]') ||
           getComputedStyle(panel).visibility !== "visible") return false;
-      if (!youtube) return globalThis.ytChatterinoHasNativeChat?.(panel) === true;
+      if (!youtube) return globalThis.tagapoHasNativeChat?.(panel) === true;
       // YouTube can navigate the native frame without updating its src attribute.
-      return [...panel.querySelectorAll('iframe:not([title="YT-Chatterino chat"])')]
+      return [...panel.querySelectorAll('iframe:not([title="Tagapo chat"])')]
         .some(frame => frame.clientWidth >= 100 && frame.clientHeight >= 60 && getComputedStyle(frame).visibility === "visible");
     });
   }
@@ -61,11 +61,11 @@
   function attachButton(panel) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = "YT-Chatterino";
-    button.title = portuguese ? "Abrir chat do YT-Chatterino" : "Open YT-Chatterino chat";
+    button.textContent = "Tagapo";
+    button.title = portuguese ? "Abrir chat do Tagapo" : "Open Tagapo chat";
     button.style.cssText = "position:absolute;top:5px;inset-inline-end:44px;z-index:2147483646;" +
-      "font:600 12px 'Segoe UI',sans-serif;color:#efeff1;background:#181818;border:1px solid #444;" +
-      "border-radius:3px;padding:4px 7px;cursor:pointer;pointer-events:auto;white-space:nowrap";
+      "font:600 12px 'Segoe UI',sans-serif;color:#faf3eb;background:#022535;border:1px solid #51ddaf;" +
+      "border-radius:6px;padding:4px 9px;cursor:pointer;pointer-events:auto;white-space:nowrap";
     const position = getComputedStyle(panel).position === "static" ? panel.style.position : null;
     const priority = panel.style.getPropertyPriority("position");
     if (position !== null) panel.style.setProperty("position", "relative", "important");
@@ -82,7 +82,7 @@
   function mount(panel, session) {
     mounted?.frame.remove();
     const frame = document.createElement("iframe");
-    frame.title = "YT-Chatterino chat";
+    frame.title = "Tagapo chat";
     frame.src = extension.runtime.getURL("chat.html") + "#" + session;
     frame.referrerPolicy = "no-referrer";
     frame.allow = "clipboard-write";

@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
     if (argc != 3) return 2;
     const auto frontendPath = QString::fromLocal8Bit(argv[1]).toStdWString();
     const auto pluginPath = QString::fromLocal8Bit(argv[2]).toStdWString();
-    QMainWindow host; host.setWindowTitle("YT-Chatterino OBS fixture"); host.resize(560, 600);
+    QMainWindow host; host.setWindowTitle("Tagapo OBS fixture"); host.resize(560, 600);
     app.setProperty("fixture-host", QVariant::fromValue(quintptr(&host)));
     HMODULE frontend = LoadLibraryW(frontendPath.c_str());
     HMODULE plugin = frontend ? LoadLibraryW(pluginPath.c_str()) : nullptr;
@@ -59,7 +59,7 @@ int main(int argc, char **argv) {
             host.resize(720, 480); app.processEvents();
             RECT bounds{}; GetClientRect(foreign.handle, &bounds);
             if (bounds.right <= 0 || bounds.bottom <= 0) { std::cerr << "Embedded window has no size\n"; app.exit(6); return; }
-            if (!outer || !outer->toggleViewAction()->isChecked()) {
+            if (outer->windowTitle() != "Tagapo" || !outer->toggleViewAction()->isChecked()) {
                 std::cerr << "Dock is not registered with its menu action\n"; app.exit(8); return;
             }
             timer.stop();

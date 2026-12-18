@@ -883,7 +883,7 @@ QSharedPointer<QTextDocument> ChatView::document(int row) {
             auto lf = normalFormat;
             lf.setAnchor(true);
             lf.setAnchorHref(link.url);
-            lf.setForeground(QColor("#4a9cdb"));
+            lf.setForeground(QColor("#54dfbf"));
             cursor.insertText(text.mid(start, end - start), lf);
             from = end;
         }
@@ -1008,7 +1008,7 @@ void ChatView::paintEvent(QPaintEvent *) {
             sel.cursor.setPosition(i == end.first ? qBound(0, end.second, doc->characterCount() - 1)
                                                   : doc->characterCount() - 1,
                                    QTextCursor::KeepAnchor);
-            sel.format.setBackground(QColor("#365f85"));
+            sel.format.setBackground(QColor("#185e57"));
             sel.format.setForeground(Qt::white);
             context.selections << sel;
         }
@@ -2125,7 +2125,7 @@ Pane::Pane(Hub *h, QList<Source *> list, QWidget *p, bool isDetached)
     chatModesResize->setCursor(Qt::SizeVerCursor);
     chatModesResize->setFocusPolicy(Qt::TabFocus);
     chatModesResize->setStyleSheet("QWidget#chat-modes-resize{background:#111;border-bottom:1px solid #282828;}"
-                                  "QWidget#chat-modes-resize:hover,QWidget#chat-modes-resize:focus{border-bottom:1px solid #4a9cdb;}");
+                                  "QWidget#chat-modes-resize:hover,QWidget#chat-modes-resize:focus{border-bottom:1px solid #54dfbf;}");
     chatModesResize->installEventFilter(this);
     layout->addWidget(chatModesResize);
     decorations = new QWidget(this);

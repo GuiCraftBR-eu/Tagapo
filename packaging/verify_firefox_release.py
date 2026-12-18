@@ -5,15 +5,15 @@ from pathlib import Path
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-release_version = '2.7.1'
-extension_version = '2.7.1.1'
-xpi = root / 'firefox-release' / f'YT-Chatterino-Firefox-{release_version}.xpi'
+release_version = '3.0.0'
+extension_version = '3.0.0'
+xpi = root / 'firefox-release' / f'Tagapo-Firefox-{release_version}.xpi'
 extension = root / 'browser-extension'
 data = xpi.read_bytes()
 feed = json.loads((root / 'firefox-release' / f'updates-{release_version}.json').read_text(encoding='utf8'))
 entry = feed['addons']['vod-sync@yt-chatterino.local']['updates'][0]
 assert entry == {'version': extension_version,
-                 'update_link': f'https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v{release_version}/YT-Chatterino-Firefox-{release_version}.xpi',
+                 'update_link': f'https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v{release_version}/Tagapo-Firefox-{release_version}.xpi',
                  'update_hash': 'sha256:' + hashlib.sha256(data).hexdigest()}
 active_feed = json.loads((extension / 'updates.json').read_text(encoding='utf8'))
 active = active_feed['addons']['vod-sync@yt-chatterino.local']['updates'][0]
@@ -24,8 +24,9 @@ else:
     # version until the new release and its XPI are actually available.
     assert tuple(map(int, active['version'].split('.'))) < tuple(map(int, extension_version.split('.')))
     previous_version = '.'.join(active['version'].split('.')[:3])
-    previous_xpi = root / 'firefox-release' / f'YT-Chatterino-Firefox-{previous_version}.xpi'
-    assert active['update_link'] == f'https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v{previous_version}/YT-Chatterino-Firefox-{previous_version}.xpi'
+    previous_product = 'Tagapo' if int(previous_version.split('.')[0]) >= 3 else 'YT-Chatterino'
+    previous_xpi = root / 'firefox-release' / f'{previous_product}-Firefox-{previous_version}.xpi'
+    assert active['update_link'] == f'https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v{previous_version}/{previous_product}-Firefox-{previous_version}.xpi'
     assert active['update_hash'] == 'sha256:' + hashlib.sha256(previous_xpi.read_bytes()).hexdigest()
 with zipfile.ZipFile(xpi) as archive:
     assert archive.testzip() is None

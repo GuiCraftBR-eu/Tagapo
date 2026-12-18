@@ -303,7 +303,7 @@ void NativeTests::zoomSelectionAndLastTabControls() {
 
 static QJsonObject transaction(const QString &base) {
     QString target = base + "/app", container = base + "/.ytchatterino-update-fixture",
-            stage = container + "/extracted/YT-Chatterino";
+            stage = container + "/extracted/Tagapo";
     QDir().mkpath(target);
     QDir().mkpath(stage);
     return {{"kind", "windows"},
@@ -321,15 +321,16 @@ void NativeTests::updateTransactionSuccessAndPreservation() {
     QVERIFY(dirs.isValid());
     auto m = transaction(dirs.path());
     auto target = str(m["target"]), stage = str(m["stage"]), container = str(m["container"]);
-    QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), stage + "/YT-Chatterino.exe"));
+    QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), stage + "/Tagapo.exe"));
     QFile marker(stage + "/test-update-child");
     QVERIFY(marker.open(QIODevice::WriteOnly));
     marker.close();
+    QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), target + "/YT-Chatterino.exe"));
     writeObject(target + "/update-manifest.json",
-                {{"version", "1.9.9"}, {"files", QJsonArray{"update-manifest.json"}}});
+                {{"version", "2.7.1"}, {"files", QJsonArray{"YT-Chatterino.exe", "update-manifest.json"}}});
     writeObject(stage + "/update-manifest.json",
                 {{"version", APP_VERSION},
-                 {"files", QJsonArray{"YT-Chatterino.exe", "test-update-child", "update-manifest.json"}}});
+                 {"files", QJsonArray{"Tagapo.exe", "test-update-child", "update-manifest.json"}}});
     writeObject(target + "/private.json", {{"keep", true}});
     QDir().mkpath(target + "/empty-user-folder");
 #ifdef Q_OS_WIN
@@ -344,6 +345,8 @@ void NativeTests::updateTransactionSuccessAndPreservation() {
     QVERIFY(Updater::validTransaction(m, container + "/update.json"));
     QCOMPARE(Updater::applyUpdate(container + "/update.json", false), 0);
     QVERIFY(readObject(target + "/private.json")["keep"].toBool());
+    QVERIFY(QFileInfo::exists(target + "/YT-Chatterino.exe"));
+    QVERIFY(readObject(target + "/update-manifest.json")["files"].toArray().contains("YT-Chatterino.exe"));
     QVERIFY(QFileInfo(target + "/empty-user-folder").isDir());
     QVERIFY(QFileInfo::exists(str(m["backup"]) + "/private.json"));
 #ifdef Q_OS_WIN

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "YT-Chatterino",
-  "version": "2.7.1.1",
+  "name": "Tagapo",
+  "version": "3.0.0",
   "description": "Replace the website's live chat or VOD replay. Pair the desktop app for mixed chats and playback sync.",
   "permissions": ["storage"],
   "host_permissions": [
@@ -15,8 +15,14 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "YT-Chatterino",
+    "default_title": "Tagapo",
     "default_icon": {
+      "16": "icon-16.png",
+      "24": "icon-24.png",
+      "32": "icon-32.png",
+      "48": "icon-48.png",
+      "64": "icon-64.png",
+      "128": "icon-128.png",
       "512": "icon.png"
     }
   },
@@ -72,6 +78,12 @@
     }
   },
   "icons": {
+    "16": "icon-16.png",
+    "24": "icon-24.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "64": "icon-64.png",
+    "128": "icon-128.png",
     "512": "icon.png"
   },
   "content_security_policy": {

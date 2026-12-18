@@ -29,7 +29,7 @@ const replayUrls = [
   'https://www.youtube.com/watch?v=VODabcdefgh',
   'https://kick.com/creator/videos/01a1b308-7f68-76ba-83ad-c88cc3a54dcf',
 ];
-const label = 'iframe[title="YT-Chatterino chat"]';
+const label = 'iframe[title="Tagapo chat"]';
 const emote = 'https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/3.0';
 const icons = JSON.parse(fs.readFileSync(path.join(extension, 'alert-icons.json')));
 const title = 'A long stream title that remains available on hover and must fit on a single compact line in a narrow chat pane';
@@ -170,7 +170,7 @@ function website(url) {
 
 async function replace(page, url, message) {
   await page.goto(url);
-  await page.getByRole('button', {name:'YT-Chatterino', exact:true}).click();
+  await page.getByRole('button', {name:'Tagapo', exact:true}).click();
   const frame = page.frameLocator(label);
   await frame.getByText(message, {exact:false}).first().waitFor({timeout:12000});
   return frame;
@@ -206,7 +206,7 @@ async function typeAndSend(frame, text) {
     await context.route('https://yt3.ggpht.com/**', route => route.fulfill({contentType:'image/png', body:Buffer.from(icons.prime.split(',')[1], 'base64')}));
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     const page = await context.newPage();
-    const websiteSwitch = page.getByRole('button', {name:'YT-Chatterino', exact:true});
+    const websiteSwitch = page.getByRole('button', {name:'Tagapo', exact:true});
     await page.goto(twitchWithoutChat);
     await page.getByText('Chat replay unavailable').waitFor();
     await delay(1500);
@@ -386,7 +386,7 @@ async function typeAndSend(frame, text) {
     await page.locator(label).waitFor({state:'hidden'});
     await page.locator('.pinned-chat__message').evaluate(el => { el.prepend('Updated '); });
     await chat.getByText('Updated Pinned', {exact:false}).waitFor({state:'attached'});
-    await page.getByRole('button', {name:'YT-Chatterino', exact:true}).click();
+    await page.getByRole('button', {name:'Tagapo', exact:true}).click();
     await page.locator(label).waitFor({state:'visible', timeout:2000});
     assert.equal(await page.locator(label).getAttribute('src'), session);
     for (const text of ['Pinned message', 'What next?', 'Will they win?'])
@@ -471,7 +471,7 @@ async function typeAndSend(frame, text) {
     for (let attempt = 0; attempt < 100 && !await worker.evaluate(() => desktop.ready); attempt++) await delay(100);
     assert(await worker.evaluate(() => desktop.ready && desktop.browserChat), 'The fixture desktop never advertised browser chat.');
     await page.waitForFunction(previous => {
-      const panel = document.querySelector('iframe[title="YT-Chatterino chat"]');
+      const panel = document.querySelector('iframe[title="Tagapo chat"]');
       return panel && panel.src !== previous && panel.style.visibility === 'visible';
     }, session);
     await chat.getByText('Live message', {exact:false}).first().waitFor();
@@ -588,7 +588,7 @@ async function typeAndSend(frame, text) {
     const mixed = await page.locator(label).getAttribute('src');
     await chatMenu(chat, 'This site only');
     await page.waitForFunction(previous => {
-      const panel = document.querySelector('iframe[title="YT-Chatterino chat"]');
+      const panel = document.querySelector('iframe[title="Tagapo chat"]');
       return panel && panel.src !== previous && panel.style.visibility === 'visible';
     }, mixed);
     await chat.getByText('Live message', {exact:false}).first().waitFor();

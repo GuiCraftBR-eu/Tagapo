@@ -734,10 +734,10 @@ void NativeTests::updateVersionAndAssetValidation() {
     QJsonObject release{
         {"tag_name", "v2.0.1"},
         {"published_at", "2026-10-24T10:00:00Z"},
-        {"assets", QJsonArray{QJsonObject{{"name", "YT-Chatterino-Windows11-2.0.1.zip"},
+        {"assets", QJsonArray{QJsonObject{{"name", "Tagapo-Windows11-2.0.1.zip"},
                                           {"browser_download_url",
                                            "https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/"
-                                           "download/v2.0.1/YT-Chatterino-Windows11-2.0.1.zip"},
+                                           "download/v2.0.1/Tagapo-Windows11-2.0.1.zip"},
                                           {"digest", "sha256:" + QString(64, 'a')},
                                           {"size", 123}}}}};
     QString error;
@@ -761,7 +761,7 @@ void NativeTests::updateArchivePaths() {
                                        "safe\\..\\escape", "line\nbreak"}) {
         QVERIFY2(!Updater::safePath(bad), qPrintable(bad));
     }
-    QVERIFY(Updater::safePath("YT-Chatterino/platforms/qwindows.dll"));
+    QVERIFY(Updater::safePath("Tagapo/platforms/qwindows.dll"));
 }
 
 void NativeTests::secureNamespaceAndNoTokensInSettings() {

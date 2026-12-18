@@ -43,7 +43,7 @@ class ChatDock final : public QWidget {
         setMinimumSize(220, 160);
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0); layout->setSpacing(0);
-        notice = new QLabel(tr("Starting YT-Chatterino…"), this);
+        notice = new QLabel(tr("Starting Tagapo…"), this);
         notice->setAlignment(Qt::AlignCenter); notice->setWordWrap(true);
         retry = new QPushButton(tr("Retry"), this); retry->hide();
         layout->addWidget(notice, 1); layout->addWidget(retry);
@@ -51,9 +51,9 @@ class ChatDock final : public QWidget {
         timer.setInterval(100);
         connect(&timer, &QTimer::timeout, this, [this] { attach(); });
         connect(&process, qOverload<int,QProcess::ExitStatus>(&QProcess::finished), this,
-                [this](int, QProcess::ExitStatus) { clearWindow(); fail(tr("YT-Chatterino stopped. Press Retry to reopen it.")); });
+                [this](int, QProcess::ExitStatus) { clearWindow(); fail(tr("Tagapo stopped. Press Retry to reopen it.")); });
         connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart) fail(tr("Could not start YT-Chatterino. Check the plugin installation."));
+            if (error == QProcess::FailedToStart) fail(tr("Could not start Tagapo. Check the plugin installation."));
         });
         QTimer::singleShot(0, this, [this] { start(); });
     }
@@ -84,12 +84,12 @@ class ChatDock final : public QWidget {
     void start() {
         if (process.state() != QProcess::NotRunning) {
             process.kill();
-            if (!process.waitForFinished(1500)) { fail(tr("Could not restart YT-Chatterino.")); return; }
+            if (!process.waitForFinished(1500)) { fail(tr("Could not restart Tagapo.")); return; }
         }
-        clearWindow(); retry->hide(); notice->setText(tr("Starting YT-Chatterino…")); notice->show();
+        clearWindow(); retry->hide(); notice->setText(tr("Starting Tagapo…")); notice->show();
         const QString exe = sidecarPath();
         if (!privateDir.isValid() || !QFileInfo::exists(exe)) {
-            fail(tr("YT-Chatterino files are missing. Reinstall the OBS plugin.")); return;
+            fail(tr("Tagapo files are missing. Reinstall the OBS plugin.")); return;
         }
         const QString handlePath = privateDir.filePath("window-id");
         QFile::remove(handlePath);
@@ -108,7 +108,7 @@ class ChatDock final : public QWidget {
     void attach() {
         QFile file(privateDir.filePath("window-id"));
         if (!file.open(QIODevice::ReadOnly)) {
-            if (++attempts >= 300) fail(tr("YT-Chatterino did not start in time."));
+            if (++attempts >= 300) fail(tr("Tagapo did not start in time."));
             return;
         }
         bool ok = false;
@@ -117,23 +117,23 @@ class ChatDock final : public QWidget {
         DWORD owner = 0;
         if (ok && IsWindow(handle)) GetWindowThreadProcessId(handle, &owner);
         if (!ok || !handle || owner != DWORD(process.processId())) {
-            fail(tr("Could not attach the YT-Chatterino window.")); return;
+            fail(tr("Could not attach the Tagapo window.")); return;
         }
         auto *foreign = QWindow::fromWinId(WId(id));
-        if (!foreign) { fail(tr("Could not attach the YT-Chatterino window.")); return; }
+        if (!foreign) { fail(tr("Could not attach the Tagapo window.")); return; }
         native = handle;
         container = QWidget::createWindowContainer(foreign, this);
         container->setObjectName("yt-chatterino-foreign-window");
         container->setFocusPolicy(Qt::StrongFocus);
         layout()->addWidget(container); notice->hide(); retry->hide(); timer.stop();
-        qInfo("[YT-Chatterino OBS] Mixed chat attached.");
+        qInfo("[Tagapo OBS] Mixed chat attached.");
     }
 };
 } // namespace
 
 extern "C" __declspec(dllexport) void obs_module_set_pointer(void *) {}
 extern "C" __declspec(dllexport) unsigned int obs_module_ver() { return 33u << 24; }
-extern "C" __declspec(dllexport) const char *obs_module_description() { return "YT-Chatterino mixed chat dock"; }
+extern "C" __declspec(dllexport) const char *obs_module_description() { return "Tagapo mixed chat dock"; }
 extern "C" __declspec(dllexport) bool obs_module_load() {
     if (!qobject_cast<QApplication *>(QCoreApplication::instance())) return false;
     const HMODULE frontend = GetModuleHandleW(L"obs-frontend-api.dll");
@@ -143,10 +143,10 @@ extern "C" __declspec(dllexport) bool obs_module_load() {
     std::memcpy(&addDock, &address, sizeof(addDock));
     if (!addDock) return false;
     auto *widget = new ChatDock();
-    if (!addDock(DockId, "YT-Chatterino", widget)) { delete widget; return false; }
+    if (!addDock(DockId, "Tagapo", widget)) { delete widget; return false; }
     focusReopenedDock(widget);
     dock = widget;
-    qInfo("[YT-Chatterino OBS] Dock registered.");
+    qInfo("[Tagapo OBS] Dock registered.");
     return true;
 }
 extern "C" __declspec(dllexport) void obs_module_unload() {

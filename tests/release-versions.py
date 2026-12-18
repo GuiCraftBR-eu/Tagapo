@@ -1,5 +1,6 @@
 """Check that the app, OBS bootstrap, release workflow, and Flatpaks agree on the release version."""
 from pathlib import Path
+import json
 import os
 import re
 import unittest
@@ -17,9 +18,29 @@ def project_version(path, project):
 
 
 class ReleaseVersions(unittest.TestCase):
+    def test_tagapo_identity_and_upgrade_endpoints(self):
+        version = project_version("CMakeLists.txt", "Tagapo")
+        extension = ROOT / "browser-extension"
+        manifest = json.loads((extension / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["name"], "Tagapo")
+        self.assertEqual(manifest["action"]["default_title"], "Tagapo")
+        self.assertEqual(".".join(manifest["version"].split(".")[:3]), version)
+        gecko = manifest["browser_specific_settings"]["gecko"]
+        self.assertEqual(gecko["id"], "vod-sync@yt-chatterino.local")
+        self.assertEqual(gecko["update_url"],
+                         "https://raw.githubusercontent.com/GuiCraftBR-eu/YT-Chatterino/main/browser-extension/updates.json")
+        self.assertEqual(manifest["icons"], manifest["action"]["default_icon"])
+        for size, name in manifest["icons"].items():
+            header = (extension / name).read_bytes()[:24]
+            self.assertEqual(int.from_bytes(header[16:20], "big"), int(size))
+            self.assertEqual(int.from_bytes(header[20:24], "big"), int(size))
+        self.assertEqual((extension / "tagapo.svg").read_bytes(), (ROOT / "assets/tagapo.svg").read_bytes())
+        self.assertEqual(json.loads((extension / "updates.json").read_text(encoding="utf-8"))["addons"].keys(),
+                         {gecko["id"]})
+
     def test_app_obs_workflow_and_flatpak_versions_match(self):
-        version = project_version("CMakeLists.txt", "YTChatterino")
-        self.assertEqual(project_version("obs-plugin/CMakeLists.txt", "YTChatterinoObs"), version)
+        version = project_version("CMakeLists.txt", "Tagapo")
+        self.assertEqual(project_version("obs-plugin/CMakeLists.txt", "TagapoObs"), version)
         bootstrap = os.environ.get("YT_OBS_BOOTSTRAP_VERIFY")
         if bootstrap:
             self.assertIn(version.encode("utf-16le"), Path(bootstrap).read_bytes(), "OBS bootstrap binary version")

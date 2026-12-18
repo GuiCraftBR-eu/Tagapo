@@ -53,6 +53,14 @@ class FirefoxUpdateTests(unittest.TestCase):
                 self.assertNotEqual(self.run_script(*args).returncode, 0)
                 self.assertFalse(self.output.exists())
 
+    def test_tagapo_keeps_the_addon_id_and_repository(self):
+        self.make_xpi('3.0.0')
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        entry = json.loads(self.output.read_text())['addons'][ADDON_ID]['updates'][0]
+        self.assertEqual(entry['update_link'],
+                         'https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Firefox-3.0.0.xpi')
+
     def test_three_component_version_keeps_existing_behavior(self):
         self.make_xpi('2.5.7')
         result = self.run_script()

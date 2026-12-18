@@ -20,7 +20,7 @@ if stage.exists():
     raise SystemExit('Use a new staging directory.')
 stage.mkdir(parents=True)
 output.mkdir(parents=True, exist_ok=True)
-exe = stage / 'YT-Chatterino.exe'
+exe = stage / 'Tagapo.exe'
 shutil.copy2(args.exe, exe)
 subprocess.run(['windeployqt', '--release', '--no-opengl-sw', '--no-system-d3d-compiler',
                 '--dir', str(stage), str(exe)], check=True)
@@ -34,7 +34,7 @@ shutil.copytree(root / 'browser-extension', stage / 'browser-extension')
 source = stage / 'Source'
 source.mkdir()
 (source / 'ytchatterino.pyw').write_text(
-    '# Compatibility metadata only; run ../YT-Chatterino.exe.\n'
+    '# Compatibility metadata only; run ../Tagapo.exe.\n'
     f'APP_VERSION = "{args.version}"\n', encoding='utf-8')
 for name in ('features', 'chat', 'threads', 'window', 'update', 'i18n', 'settings',
              'youtube', 'translations', 'chat_translations'):
@@ -47,7 +47,7 @@ for name in ('features', 'chat', 'threads', 'window', 'update', 'i18n', 'setting
 (stage / '_internal' / 'legacy-update-marker.txt').write_text(
     'Legacy updater validation marker; no Python runtime is included.\n', encoding='utf-8')
 
-required = ['YT-Chatterino.exe', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Network.dll', 'Qt6WebSockets.dll',
+required = ['Tagapo.exe', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Network.dll', 'Qt6WebSockets.dll',
             'libgcc_s_seh-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll',
             'platforms/qwindows.dll', 'tls/qschannelbackend.dll', 'imageformats/qwebp.dll',
             'README.txt', 'README-PTBR.txt', 'qt.conf']
@@ -64,20 +64,40 @@ files.append('update-manifest.json')
 (stage / 'update-manifest.json').write_text(
     json.dumps({'version': args.version, 'runtime': 'native-cpp-qt6', 'files': files}, indent=2) + '\n',
     encoding='utf-8')
-package = output / f'YT-Chatterino-Windows11-{args.version}.zip'
+package = output / f'Tagapo-Windows11-{args.version}.zip'
 with zipfile.ZipFile(package, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
     for name in sorted(files):
-        archive.write(stage / name, 'YT-Chatterino/' + name)
+        archive.write(stage / name, 'Tagapo/' + name)
 with zipfile.ZipFile(package) as archive:
     if archive.testzip() is not None:
         raise SystemExit('Windows ZIP failed its integrity check.')
     names = set(archive.namelist())
-    if names != {'YT-Chatterino/' + name for name in files}:
+    if names != {'Tagapo/' + name for name in files}:
         raise SystemExit('Windows ZIP and updater manifest differ.')
-    manifest = json.loads(archive.read('YT-Chatterino/update-manifest.json'))
+    manifest = json.loads(archive.read('Tagapo/update-manifest.json'))
     if manifest['version'] != args.version or set(manifest['files']) != set(files):
         raise SystemExit('Invalid updater manifest.')
 print(f'Validated {package} with {len(files)} managed files.')
+
+# The installed 1.x/2.x updater checks the asset, folder and executable names,
+# then starts the old path to acknowledge the transaction. Keep both launch
+# paths managed in that archive only. Each contains the identical Tagapo build.
+legacy_package = output / f'YT-Chatterino-Windows11-{args.version}.zip'
+legacy_files = sorted([*files, 'YT-Chatterino.exe'])
+legacy_manifest = json.loads((stage / 'update-manifest.json').read_text(encoding='utf-8'))
+legacy_manifest['files'] = legacy_files
+with zipfile.ZipFile(legacy_package, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+    for name in legacy_files:
+        if name == 'update-manifest.json':
+            archive.writestr('YT-Chatterino/' + name, json.dumps(legacy_manifest, indent=2) + '\n')
+        else:
+            archive.write(exe if name == 'YT-Chatterino.exe' else stage / name, 'YT-Chatterino/' + name)
+with zipfile.ZipFile(legacy_package) as archive:
+    if archive.testzip() is not None or set(archive.namelist()) != {'YT-Chatterino/' + name for name in legacy_files}:
+        raise SystemExit('Invalid compatibility archive.')
+    if archive.read('YT-Chatterino/YT-Chatterino.exe') != archive.read('YT-Chatterino/Tagapo.exe'):
+        raise SystemExit('Mismatched compatibility executable.')
+print(f'Validated {legacy_package} for upgrades from YT-Chatterino.')
 
 if not args.skip_source_archive:
     # Generated build/test files can be untracked; git archive never includes them.
@@ -87,9 +107,9 @@ if not args.skip_source_archive:
     if status.stdout.strip():
         raise SystemExit('Tracked files changed during the build; source archive would not match:\n'
                          + status.stdout)
-    source_package = output / f'YT-Chatterino-Cpp-Source-{args.version}.zip'
+    source_package = output / f'Tagapo-Cpp-Source-{args.version}.zip'
     subprocess.run(['git', '-C', str(root), 'archive', '--format=zip',
-                    f'--prefix=YT-Chatterino-{args.version}/', '-o', str(source_package), 'HEAD'], check=True)
+                    f'--prefix=Tagapo-{args.version}/', '-o', str(source_package), 'HEAD'], check=True)
     with zipfile.ZipFile(source_package) as archive:
         if archive.testzip() is not None:
             raise SystemExit('Source ZIP failed its integrity check.')

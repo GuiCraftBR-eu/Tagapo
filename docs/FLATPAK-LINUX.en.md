@@ -2,19 +2,19 @@
   <a href="FLATPAK-LINUX.md"><img src="readme/portugues.svg" width="194" height="34" alt="Ler em português"></a>
 </p>
 
-# Install YT-Chatterino on Linux with Flatpak
+# Install Tagapo on Linux with Flatpak
 
 You’ll need Flatpak, Python 3, and a user session managed by systemd. If you want the OBS plugin, install **OBS Studio 33 or later from Flathub** first. The plugin only works with the Flatpak edition of OBS.
 
-Download `YT-Chatterino-Flatpak-Install.py` from the [latest GitHub release](https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/latest). Open a terminal in the download folder and run **one** of these commands without `sudo`.
+Download `Tagapo-Flatpak-Install.py` from the [latest GitHub release](https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/latest). Open a terminal in the download folder and run **one** of these commands without `sudo`.
 
 ```sh
-python3 YT-Chatterino-Flatpak-Install.py --app   # Desktop app only
-python3 YT-Chatterino-Flatpak-Install.py --obs   # OBS plugin only
-python3 YT-Chatterino-Flatpak-Install.py --both  # Desktop app and OBS plugin
+python3 Tagapo-Flatpak-Install.py --app   # Desktop app only
+python3 Tagapo-Flatpak-Install.py --obs   # OBS plugin only
+python3 Tagapo-Flatpak-Install.py --both  # Desktop app and OBS plugin
 ```
 
-The installer checks each download against the file size and SHA-256 checksum published on GitHub. It installs the selected components for your user account. YT-Chatterino distributes its Flatpak packages through GitHub. They aren’t available on Flathub.
+The installer checks each download against the file size and SHA-256 checksum published on GitHub. It installs the selected components for your user account. Tagapo distributes its Flatpak packages through GitHub. They aren’t available on Flathub.
 
 ## Migrate from a native installation
 

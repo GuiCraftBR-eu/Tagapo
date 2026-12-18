@@ -17,7 +17,7 @@ QJsonObject ObsPluginUpdater::releaseInfo(const QJsonObject &release, const QStr
     QString version = str(release["tag_name"]);
     if (!validVersion(version) || !versionNewer(version, current)) return {};
     if (version.startsWith('v')) version.remove(0, 1);
-    const QString name = "YT-Chatterino-OBS-Windows-" + version + ".zip";
+    const QString name = "Tagapo-OBS-Windows-" + version + ".zip";
     const QString url = "https://github.com/" + Repo + "/releases/download/v" + version + '/' + name;
     for (const auto &value : release["assets"].toArray()) {
         const auto asset = value.toObject();

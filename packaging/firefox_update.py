@@ -32,7 +32,8 @@ with zipfile.ZipFile(args.signed_xpi) as archive:
 release_version = args.release_version or version
 if not re.fullmatch(r'\d+\.\d+\.\d+', release_version) or not (version == release_version or version.startswith(release_version + '.')):
     raise SystemExit('Application release version must match the first three extension version components')
-url = f'https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v{release_version}/YT-Chatterino-Firefox-{release_version}.xpi'
+product = 'Tagapo' if int(release_version.split('.')[0]) >= 3 else 'YT-Chatterino'
+url = f'https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v{release_version}/{product}-Firefox-{release_version}.xpi'
 entry = {'version': version, 'update_link': url, 'update_hash': 'sha256:' + hashlib.sha256(raw).hexdigest()}
 args.output.write_text(json.dumps({'addons': {gecko['id']: {'updates': [entry]}}}, indent=2) + '\n', encoding='utf-8')
-print(f'Upload this exact file as YT-Chatterino-Firefox-{release_version}.xpi, then publish {args.output}.')
+print(f'Upload this exact file as {product}-Firefox-{release_version}.xpi, then publish {args.output}.')

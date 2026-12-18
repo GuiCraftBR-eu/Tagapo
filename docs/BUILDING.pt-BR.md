@@ -2,7 +2,7 @@
   <a href="BUILDING.md"><img src="readme/english.svg" width="176" height="34" alt="Read in English"></a>
 </p>
 
-# Como compilar o YT-Chatterino
+# Como compilar o Tagapo
 
 Abra um terminal na raiz do repositório, onde fica o arquivo `CMakeLists.txt`. Os comandos abaixo compilam o aplicativo e executam os testes.
 
@@ -27,11 +27,11 @@ As versões oficiais para Windows usam o Qt 6.8.3 sem modificações e o MinGW G
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/mingw_64
 cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
-windeployqt --release --no-opengl-sw --no-system-d3d-compiler --dir dist/YT-Chatterino build/YT-Chatterino.exe
-Copy-Item build/YT-Chatterino.exe dist/YT-Chatterino/
+windeployqt --release --no-opengl-sw --no-system-d3d-compiler --dir dist/Tagapo build/Tagapo.exe
+Copy-Item build/Tagapo.exe dist/Tagapo/
 ```
 
-Abra `dist/YT-Chatterino/YT-Chatterino.exe` para iniciar o aplicativo. Se for copiá-lo para outro computador, leve a pasta inteira com as DLLs do Qt e do GCC e mantenha os plugins nas subpastas originais. O executável já inclui o ícone e a versão do aplicativo.
+Abra `dist/Tagapo/Tagapo.exe` para iniciar o aplicativo. Se for copiá-lo para outro computador, leve a pasta inteira com as DLLs do Qt e do GCC e mantenha os plugins nas subpastas originais. O executável já inclui o ícone e a versão do aplicativo.
 
 Para executar os testes, use as mesmas DLLs do Qt e do compilador no `PATH`. Em um ambiente sem interface gráfica, defina `$env:QT_QPA_PLATFORM = "offscreen"` no PowerShell antes de executar o `ctest`.
 
@@ -44,7 +44,7 @@ sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-svg qt6-imageformats
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build --parallel 2
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
-./build/yt-chatterino
+./build/tagapo
 ```
 
 As versões oficiais do aplicativo e da extensão para OBS no Linux usam Flatpak. Os manifestos ficam em `packaging/flatpak/`. Antes de cada lançamento, a integração contínua compila os dois pacotes e testa se eles iniciam. Consulte o [guia de instalação e atualização pelo Flatpak](FLATPAK-LINUX.md).

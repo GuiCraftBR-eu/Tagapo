@@ -46,7 +46,7 @@
     if (scope.matches?.(logSelector) && chatLogVisible(scope)) return scope;
     return [...scope.querySelectorAll(logSelector)].find(chatLogVisible);
   };
-  if (!youtubeFrame) globalThis.ytChatterinoHasNativeChat = panel => !!findLog(panel);
+  if (!youtubeFrame) globalThis.tagapoHasNativeChat = panel => !!findLog(panel);
   const unique = selector => {
     const matches = [...document.querySelectorAll(selector)].filter(visible);
     return matches.length === 1 ? matches[0] : null;

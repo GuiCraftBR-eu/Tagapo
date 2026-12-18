@@ -497,7 +497,7 @@ Source *Hub::vodSource(const QUrl &url, const QString &browserScope) {
 }
 
 VodBridge::VodBridge(Hub *h, QObject *parent, quint16 port, bool listen)
-    : QObject(parent), hub(h), server("YT-Chatterino VOD Sync", QWebSocketServer::NonSecureMode, this),
+    : QObject(parent), hub(h), server("Tagapo VOD Sync", QWebSocketServer::NonSecureMode, this),
       supportsBrowserChat(port != 37368) {
     server.setMaxPendingConnections(8);
     connect(&server, &QWebSocketServer::originAuthenticationRequired, this, [](QWebSocketCorsAuthenticator *auth) {

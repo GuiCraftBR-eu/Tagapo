@@ -260,7 +260,7 @@ void NativeTests::obsUpdaterValidatesAndStagesUpdates() {
 #ifndef Q_OS_WIN
     QSKIP("The Windows OBS bootstrapper runs on Windows only.");
 #else
-    const QString version = "9.8.7", name = "YT-Chatterino-OBS-Windows-" + version + ".zip";
+    const QString version = "9.8.7", name = "Tagapo-OBS-Windows-" + version + ".zip";
     const auto url = "https://github.com/" + Repo + "/releases/download/v" + version + '/' + name;
     const QJsonObject asset{{"name", name}, {"browser_download_url", url}, {"size", 123},
                             {"digest", "sha256:" + QString(64, 'a')}};

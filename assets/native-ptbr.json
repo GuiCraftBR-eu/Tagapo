@@ -260,7 +260,7 @@
   "Create a Desktop OAuth client": "Criar um cliente OAuth para computador",
   "Open Clients → Create client. Choose Desktop app, name it and create it. Download the JSON file and keep it private.": "Abra Clientes → Criar cliente. Escolha App para computador, dê um nome e crie. Baixe o arquivo JSON e mantenha-o privado.",
   "Select the JSON and sign in": "Selecionar o JSON e entrar",
-  "In YT-Chatterino, open Settings → Accounts → Choose Google OAuth JSON and select the downloaded file. Then sign in to YouTube with the test account and choose the intended channel.": "No YT-Chatterino, abra Configurações → Contas → Escolher JSON OAuth do Google e selecione o arquivo baixado. Entre no YouTube com a conta de teste e escolha o canal desejado.",
+  "In Tagapo, open Settings → Accounts → Choose Google OAuth JSON and select the downloaded file. Then sign in to YouTube with the test account and choose the intended channel.": "No Tagapo, abra Configurações → Contas → Escolher JSON OAuth do Google e selecione o arquivo baixado. Entre no YouTube com a conta de teste e escolha o canal desejado.",
   "Review Google's permission screen": "Revisar a tela de permissões do Google",
   "Google may show this warning for an unverified Testing app. Continue only if you trust the project, then review and approve the requested permissions.": "O Google pode mostrar este aviso para um app em teste não verificado. Continue apenas se confiar no projeto; depois, revise e aprove as permissões solicitadas.",
   "Step {current} of {total}": "Etapa {current} de {total}",

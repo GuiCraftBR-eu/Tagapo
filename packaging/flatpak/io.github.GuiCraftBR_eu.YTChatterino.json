@@ -3,13 +3,13 @@
   "runtime": "org.kde.Platform",
   "runtime-version": "6.10",
   "sdk": "org.kde.Sdk",
-  "command": "yt-chatterino",
+  "command": "tagapo",
   "finish-args": ["--share=ipc", "--share=network", "--socket=wayland", "--socket=fallback-x11",
     "--socket=pulseaudio", "--talk-name=org.freedesktop.secrets"],
   "modules": [
     "libsecret.json",
     {
-      "name": "yt-chatterino",
+      "name": "tagapo",
       "buildsystem": "cmake-ninja",
       "config-opts": ["-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON"],
       "sources": [{"type": "dir", "path": "../..", "skip": [".git", ".flatpak-builder", "build", "release-assets", "google-oauth-client.json"]}]

@@ -33,8 +33,9 @@ def release_assets(release):
     if not match:
         raise ValueError('Invalid release version.')
     version = match.group(1)
-    expected = {'app': f'YT-Chatterino-Linux-{version}.flatpak',
-                'obs': f'YT-Chatterino-OBS-Linux-{version}.flatpak'}
+    brand = 'Tagapo' if int(version.split('.')[0]) >= 3 else 'YT-Chatterino'
+    expected = {'app': f'{brand}-Linux-{version}.flatpak',
+                'obs': f'{brand}-OBS-Linux-{version}.flatpak'}
     found = {}
     for asset in release.get('assets', []):
         for component, name in expected.items():
@@ -50,7 +51,7 @@ def release_assets(release):
 
 
 def request(url):
-    return urllib.request.Request(url, headers={'User-Agent': 'YT-Chatterino-Flatpak-Updater',
+    return urllib.request.Request(url, headers={'User-Agent': 'Tagapo-Flatpak-Updater',
                                                'X-GitHub-Api-Version': '2022-11-28'})
 
 
@@ -121,7 +122,7 @@ def update(state, release):
         raise ValueError('This release does not contain every requested Flatpak bundle.')
     if 'obs' in components and subprocess.run(['flatpak', 'info', 'com.obsproject.Studio'],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode:
-        raise ValueError('Install the OBS Studio Flatpak from Flathub before its YT-Chatterino plugin.')
+        raise ValueError('Install the OBS Studio Flatpak from Flathub before its Tagapo plugin.')
     subprocess.run(['flatpak', 'remote-add', '--user', '--if-not-exists', 'flathub',
                     'https://flathub.org/repo/flathub.flatpakrepo'], check=True)
     versions = state.setdefault('versions', {})
@@ -153,10 +154,10 @@ def setup_timer():
                 shutil.copyfileobj(input_file, output)
         os.chmod(temporary, 0o700)
         os.replace(temporary, target)
-    service = ('[Unit]\nDescription=Update YT-Chatterino Flatpaks\n'
+    service = ('[Unit]\nDescription=Update Tagapo Flatpaks\n'
                '[Service]\nType=oneshot\nExecStart=/usr/bin/env python3 '
                '"%h/.local/share/yt-chatterino-flatpak-updater/updater.py" --update\n')
-    timer = ('[Unit]\nDescription=Check YT-Chatterino Flatpak updates\n'
+    timer = ('[Unit]\nDescription=Check Tagapo Flatpak updates\n'
              '[Timer]\nOnBootSec=5min\nOnUnitActiveSec=6h\nPersistent=true\n'
              '[Install]\nWantedBy=timers.target\n')
     atomic_write(SYSTEMD / 'yt-chatterino-flatpak-update.service', service)
@@ -200,5 +201,5 @@ if __name__ == '__main__':
     try:
         main()
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        print(f'YT-Chatterino Flatpak updater: {error}', file=sys.stderr)
+        print(f'Tagapo Flatpak updater: {error}', file=sys.stderr)
         sys.exit(1)

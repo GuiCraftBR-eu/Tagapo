@@ -26,6 +26,15 @@ def release(version='2.5.6', content=b'bundle'):
 
 
 class UpdaterTests(unittest.TestCase):
+    def test_tagapo_prefers_new_assets_with_legacy_aliases(self):
+        data = release("3.0.0")
+        for item in data["assets"][:]:
+            data["assets"].append({k: v.replace("YT-Chatterino-", "Tagapo-") if isinstance(v, str) else v
+                                   for k, v in item.items()})
+        _, assets = updater.release_assets(data)
+        self.assertEqual(assets["app"]["name"], "Tagapo-Linux-3.0.0.flatpak")
+        self.assertEqual(assets["obs"]["name"], "Tagapo-OBS-Linux-3.0.0.flatpak")
+
     def test_requires_exact_release_urls_and_digests(self):
         version, assets = updater.release_assets(release())
         self.assertEqual(version, '2.5.6')

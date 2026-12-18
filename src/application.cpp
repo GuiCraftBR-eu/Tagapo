@@ -122,7 +122,10 @@ MainWindow::MainWindow(QString profile, bool testing, bool obsDock, bool embedde
     hub.testMode = testing;
     images.configure(cfg.data["image_download_limit"].toInt(3), cfg.data["image_cache_mb"].toInt(48),
                      cfg.data["image_disk_cache_mb"].toInt(512));
-    const auto defaultCache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    auto defaultCache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    // Reuse a 2.x image cache without moving it while another client might be open.
+    const auto legacyCache = QString(defaultCache).replace("/Tagapo/Tagapo", "/YT-Chatterino/YT-Chatterino");
+    if (QDir(legacyCache).exists("images")) defaultCache = legacyCache;
     const bool isolatedProfile = testing || !profile.isEmpty() || !qEnvironmentVariableIsEmpty("YTCHATTERINO_DATA_DIR");
     const auto cacheRoot = isolatedProfile || defaultCache.isEmpty() ? QDir(cfg.home).filePath(".ytchatterino-cache") : defaultCache;
     images.setDiskCacheDirectory(QDir(cacheRoot).filePath("images"));
@@ -130,8 +133,8 @@ MainWindow::MainWindow(QString profile, bool testing, bool obsDock, bool embedde
     accounts.window = this;
     standardTranslator = new StandardTranslator(&cfg, this);
     if (!embedded) qApp->installTranslator(standardTranslator);
-    setWindowTitle(QStringLiteral("YT-Chatterino " APP_VERSION "v"));
-    setWindowIcon(QIcon(":/ytchatterino.ico"));
+    setWindowTitle(QStringLiteral("Tagapo v" APP_VERSION));
+    setWindowIcon(QIcon(":/tagapo.ico"));
     resize(520, 760);
     setMinimumSize(obsDockMode ? QSize(220, 160) : QSize(340, 300));
     if (obsDockMode) setWindowFlag(Qt::FramelessWindowHint, true);
@@ -148,7 +151,7 @@ MainWindow::MainWindow(QString profile, bool testing, bool obsDock, bool embedde
                         "padding:4px 7px;border-top:2px solid transparent;}"
                         "QTabBar#chat-tabbar::tab:hover:!selected{background:#1b1b1e;color:#fff;}"
                         "QTabBar#chat-tabbar::tab:selected{background:#202024;color:#fff;"
-                        "border-top:2px solid #4a9cdb;}"
+                        "border-top:2px solid #54dfbf;}"
                         "QTabBar#chat-tabbar::close-button{image:url(:/close.svg);width:11px;height:11px;}"
                         "QTabBar#chat-tabbar::close-button:hover{background:#444;border-radius:2px;}"
                         "QWidget#chat-controls{background:#101012;border-left:1px solid #28282d;}"
@@ -560,10 +563,29 @@ void MainWindow::refreshTabs() {
         auto *empty = new QWidget(tabs);
         empty->setObjectName("empty-placeholder");
         auto *layout = new QVBoxLayout(empty);
-        auto *hint = new QLabel(cfg.T("Click + to add chats.\nChoose a split or mixed layout in the dialog."), empty);
-        hint->setAlignment(Qt::AlignCenter);
-        hint->setStyleSheet("color:#8b8b94;");
-        layout->addWidget(hint);
+        layout->addStretch();
+        auto *logo = new QLabel(empty);
+        logo->setObjectName("tagapo-welcome");
+        logo->setAccessibleName("Tagapo");
+        logo->setPixmap(QIcon(":/tagapo.svg").pixmap(obsDockMode ? QSize(136, 40) : QSize(212, 62)));
+        layout->addWidget(logo, 0, Qt::AlignHCenter);
+        if (!obsDockMode) {
+            auto *platforms = new QLabel("Twitch   ·   YouTube   ·   Kick", empty);
+            platforms->setStyleSheet("color:#abbcbf;");
+            layout->addWidget(platforms, 0, Qt::AlignHCenter);
+            layout->addSpacing(12);
+        }
+        auto *start = new QPushButton("+  " + cfg.T("Add chats"), empty);
+        start->setObjectName("tagapo-add-chats");
+        start->setToolTip(cfg.T("Add chats (Ctrl+T)"));
+        start->setCursor(Qt::PointingHandCursor);
+        start->setStyleSheet("QPushButton{background:#73e39f;color:#022535;font-weight:600;"
+                             "padding:7px 16px;border-radius:6px;}"
+                             "QPushButton:hover,QPushButton:focus{background:#a5efbe;}"
+                             "QPushButton:pressed{background:#54dfbf;}");
+        connect(start, &QPushButton::clicked, addButton, &QToolButton::click);
+        layout->addWidget(start, 0, Qt::AlignHCenter);
+        layout->addStretch();
         tabs->addTab(empty, QString());
         tabs->tabBar()->setTabButton(0, QTabBar::RightSide, nullptr);
         tabs->tabBar()->setTabButton(0, QTabBar::LeftSide, nullptr);
@@ -615,6 +637,10 @@ void MainWindow::refreshQuota() {
 
 void MainWindow::refreshLanguage() {
     addButton->setToolTip(cfg.T("Add chats (Ctrl+T)"));
+    if (auto *start = tabs->findChild<QPushButton *>("tagapo-add-chats")) {
+        start->setText("+  " + cfg.T("Add chats"));
+        start->setToolTip(addButton->toolTip());
+    }
     if (auto *refresh = findChild<QToolButton *>("obs-refresh-channels"))
         refresh->setToolTip(cfg.T("Refresh connected channels"));
     gear->setToolTip(cfg.T("Settings (Ctrl+P)"));
@@ -702,7 +728,7 @@ void MainWindow::addChats(QString mode, Pane *anchor) {
                          "QListWidget#add-chat-saved::item:selected{background:#25394a;}"
                          "QListWidget#add-chat-saved::indicator{width:14px;height:14px;background:#171717;"
                          "border:1px solid #777;border-radius:2px;}"
-                         "QListWidget#add-chat-saved::indicator:checked{background:#285b7a;border-color:#4a9cdb;"
+                         "QListWidget#add-chat-saved::indicator:checked{background:#165a52;border-color:#54dfbf;"
                          "image:url(:/settings-check.svg);}");
     for (const auto &value : cfg.data["saved_channels"].toArray()) {
         const auto item = value.toObject();
@@ -1723,7 +1749,7 @@ void MainWindow::showVod() {
         QDialog dialog(this);
         dialog.setWindowTitle(cfg.T("Pair browser chat"));
         auto *layout = new QVBoxLayout(&dialog);
-        layout->addWidget(label(cfg, "Generate a code, then paste it into the YT-Chatterino extension popup. A new code disconnects previously paired browsers.", true));
+        layout->addWidget(label(cfg, "Generate a code, then paste it into the Tagapo extension popup. A new code disconnects previously paired browsers.", true));
         auto *code = new QLineEdit(&dialog);
         code->setReadOnly(true);
         code->hide();

@@ -70,8 +70,8 @@ QJsonObject Updater::releaseInfo(const QJsonObject &d, const QString &current, c
         return {{"version", version}, {"kind", kind}, {"published", d["published_at"]}};
     }
     QString pattern = kind == "windows"
-                          ? "^YT-Chatterino-Windows11-" + QRegularExpression::escape(version) + "\\.zip$"
-                          : "^yt-chatterino-" + QRegularExpression::escape(version) +
+                          ? "^Tagapo-Windows11-" + QRegularExpression::escape(version) + "\\.zip$"
+                          : "^tagapo-" + QRegularExpression::escape(version) +
                                 "-[0-9]+-(x86_64|any)\\.pkg\\.tar\\.zst$";
     for (const auto &v : d["assets"].toArray()) {
         auto asset = v.toObject();
@@ -338,7 +338,7 @@ void Updater::prepare(QByteArray bytes) {
                 }
                 for (QString line : QString::fromUtf8(raw).split('\n', Qt::SkipEmptyParts)) {
                     line = line.trimmed();
-                    if (!safePath(line) || !(line == "YT-Chatterino/" || line.startsWith("YT-Chatterino/"))) {
+                    if (!safePath(line) || !line.startsWith("Tagapo/")) {
                         fail("Unsafe path in the update archive.");
                         return;
                     }
@@ -371,11 +371,11 @@ void Updater::prepare(QByteArray bytes) {
                                         fail("The update archive could not be extracted.");
                                         return;
                                     }
-                                    QString stage = extracted + "/YT-Chatterino";
+                                    QString stage = extracted + "/Tagapo";
                                     auto packaged = readObject(stage + "/update-manifest.json"),
                                          current = readObject(target + "/update-manifest.json");
                                     if (str(packaged["version"]) != str(available["version"]) ||
-                                        !QFileInfo::exists(stage + "/YT-Chatterino.exe") ||
+                                        !QFileInfo::exists(stage + "/Tagapo.exe") ||
                                         current["files"].toArray().isEmpty()) {
                                         fail("The update package or installed manifest is incomplete.");
                                         return;
@@ -423,7 +423,7 @@ void Updater::prepare(QByteArray bytes) {
                                                        QUuid::createUuid().toString(QUuid::WithoutBraces))}};
                                     QString path = container + "/update.json";
                                     if (!writeObject(path, manifest) ||
-                                        !QProcess::startDetached(helper + "/YT-Chatterino.exe",
+                                        !QProcess::startDetached(helper + "/Tagapo.exe",
                                                                  {"--apply-update", path}, helper)) {
                                         fail("Could not start the update helper.");
                                         return;
@@ -568,6 +568,17 @@ int Updater::applyUpdate(const QString &path, bool interactive) {
             }
             owned.insert(v.toString().toCaseFolded());
         }
+        // 2.x shortcuts launch the old filename. Refresh that managed copy only
+        // for installations that came through the compatibility archive.
+        if (owned.contains("yt-chatterino.exe") && fresh["files"].toArray().contains("Tagapo.exe")) {
+            auto files = fresh["files"].toArray();
+            files.append("YT-Chatterino.exe");
+            fresh["files"] = files;
+            if (!QFile::copy(stage + "/Tagapo.exe", stage + "/YT-Chatterino.exe") ||
+                !writeObject(stage + "/update-manifest.json", fresh)) {
+                throw std::runtime_error("Could not preserve the legacy launcher.");
+            }
+        }
         QDirIterator it(target, QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot,
                         QDirIterator::Subdirectories);
         while (it.hasNext()) {
@@ -607,7 +618,7 @@ int Updater::applyUpdate(const QString &path, bool interactive) {
         installed = true;
         QString ready = container + "/ready.json";
         QStringList args{"--profile", str(manifest["profile"]), "--updated", ready};
-        if (!QProcess::startDetached(target + "/YT-Chatterino.exe", args, target, &child)) {
+        if (!QProcess::startDetached(target + "/Tagapo.exe", args, target, &child)) {
             throw std::runtime_error("The updated app could not start.");
         }
         for (int i = 0; i < 400; ++i) {
@@ -634,12 +645,12 @@ int Updater::applyUpdate(const QString &path, bool interactive) {
         if (validated) {
             writeObject(container + "/failure.json", {{"error", QString::fromUtf8(e.what())}});
         }
-        if (validated && QFileInfo(target + "/YT-Chatterino.exe").isFile()) {
-            QProcess::startDetached(target + "/YT-Chatterino.exe", {"--profile", str(manifest["profile"])},
+        if (validated && QFileInfo(target + "/Tagapo.exe").isFile()) {
+            QProcess::startDetached(target + "/Tagapo.exe", {"--profile", str(manifest["profile"])},
                                     target);
         }
         if (interactive) {
-            QMessageBox::critical(nullptr, "YT-Chatterino update", QString::fromUtf8(e.what()));
+            QMessageBox::critical(nullptr, "Tagapo update", QString::fromUtf8(e.what()));
         }
         return 1;
     }

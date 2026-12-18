@@ -412,7 +412,7 @@ void NativeTests::googleAuthorizationErrors() {
                   "&error=" + error.toUtf8() + " HTTP/1.1\r\nHost: localhost\r\n\r\n");
     browser.flush();
     QByteArray response;
-    QTRY_VERIFY((response += browser.readAll()).contains("Return to YT-Chatterino") ||
+    QTRY_VERIFY((response += browser.readAll()).contains("Return to Tagapo") ||
                 response.contains("Invalid sign-in callback"));
     QCOMPARE(accounts.googleBusy, !validState);
     QCOMPARE(accounts.callbackServer.isListening(), !validState);

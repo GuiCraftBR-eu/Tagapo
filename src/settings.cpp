@@ -114,7 +114,7 @@ static QFormLayout *settingsCard(Config &cfg, QVBoxLayout *parent, QWidget *owne
 
 SettingsWindow::SettingsWindow(MainWindow *m) : QDialog(m), main(m) {
     setObjectName("settings-window");
-    setWindowTitle(main->cfg.T("Settings · YT-Chatterino"));
+    setWindowTitle(main->cfg.T("Settings · Tagapo"));
     resize(850, 700);
     setMinimumSize(620, 400);
     auto *outer = new QVBoxLayout(this);
@@ -188,7 +188,7 @@ SettingsWindow::SettingsWindow(MainWindow *m) : QDialog(m), main(m) {
                   "QListWidget#settings-results::item:selected{background:#253f52;}"
                   "QLineEdit,QPlainTextEdit,QComboBox,QSpinBox,QDoubleSpinBox{background:#1b1b1b;"
                   "color:#efeff1;border:1px solid #414141;border-radius:4px;padding:5px;}"
-                  "QLineEdit:focus,QPlainTextEdit:focus,QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus{border-color:#4a9cdb;}"
+                  "QLineEdit:focus,QPlainTextEdit:focus,QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus{border-color:#54dfbf;}"
                   "QPushButton{background:#252525;color:#efeff1;border:1px solid #3b3b3b;"
                   "border-radius:4px;padding:6px 12px;}"
                   "QPushButton:hover{background:#313131;border-color:#555;}"
@@ -203,13 +203,13 @@ SettingsWindow::SettingsWindow(MainWindow *m) : QDialog(m), main(m) {
                   "QHeaderView::section{background:#202020;color:#ddd;border:0;border-bottom:1px solid #3a3a3a;padding:6px;}"
                   "QCheckBox::indicator{width:14px;height:14px;background:#171717;"
                   "border:1px solid #777;border-radius:2px;}"
-                  "QCheckBox::indicator:checked{background:#285b7a;border-color:#4a9cdb;"
+                  "QCheckBox::indicator:checked{background:#165a52;border-color:#54dfbf;"
                   "image:url(:/settings-check.svg);}"
                   "QTabWidget#tutorial-topics::pane{border:1px solid #303037;background:#0d0d0f;}"
                   "QTabWidget#tutorial-topics QTabBar::tab{background:#141416;color:#bdbdc4;"
                   "padding:6px 9px;border-top:2px solid transparent;}"
                   "QTabWidget#tutorial-topics QTabBar::tab:selected{background:#202024;color:#fff;"
-                  "border-top:2px solid #4a9cdb;}"
+                  "border-top:2px solid #54dfbf;}"
                   "QFrame#tutorial-card{background:#141416;border:1px solid #303037;border-radius:5px;}"
                   "QLabel#settings-section{font-weight:600;color:#dedede;padding-top:8px;}");
     auto *shortcut = new QShortcut(QKeySequence::Find, this);
@@ -325,7 +325,7 @@ void SettingsWindow::rebuildLanguage() {
         pages->removeWidget(w);
         w->deleteLater();
     }
-    setWindowTitle(main->cfg.T("Settings · YT-Chatterino"));
+    setWindowTitle(main->cfg.T("Settings · Tagapo"));
     heading->setText(main->cfg.T("Settings"));
     search->setPlaceholderText(main->cfg.T("Search"));
     applyButton->setText(main->cfg.T("Apply"));
@@ -1407,6 +1407,10 @@ QWidget *SettingsWindow::quotaPage() {
 QWidget *SettingsWindow::updatesPage() {
     QVBoxLayout *l;
     auto *w = pageWidget(main->cfg, "Updates", &l);
+    auto *logo = new QLabel(w);
+    logo->setAccessibleName("Tagapo");
+    logo->setPixmap(QIcon(":/tagapo.svg").pixmap(QSize(156, 46)));
+    l->addWidget(logo, 0, Qt::AlignLeft);
     l->addWidget(text(main->cfg, main->cfg.T("Installed version: {version}", {{"version", APP_VERSION}})));
     if (main->obsDockMode) {
 #ifdef Q_OS_WIN
@@ -1512,7 +1516,7 @@ void SettingsWindow::showYoutubeGuide() {
          "Open Clients → Create client. Choose Desktop app, name it and create it. Download the JSON "
          "file and keep it private.", ":/tutorial/05-desktop-client.png"},
         {"Select the JSON and sign in",
-         "In YT-Chatterino, open Settings → Accounts → Choose Google OAuth JSON and select the downloaded "
+         "In Tagapo, open Settings → Accounts → Choose Google OAuth JSON and select the downloaded "
          "file. Then sign in to YouTube with the test account and choose the intended channel.",
          ":/tutorial/06-choose-json.png"},
         {"Review Google's permission screen",

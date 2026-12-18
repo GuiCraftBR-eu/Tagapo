@@ -85,7 +85,7 @@ void Vault::write(const QString &provider, const QByteArray &bytes, BytesCallbac
     bool ok = CredWriteW(&cred, 0);
     if (!ok) {
         DATA_BLOB in{DWORD(bytes.size()), reinterpret_cast<BYTE *>(const_cast<char *>(bytes.data()))}, out{};
-        if (CryptProtectData(&in, L"YT-Chatterino sign-in", nullptr, nullptr, nullptr,
+        if (CryptProtectData(&in, L"Tagapo sign-in", nullptr, nullptr, nullptr,
                              CRYPTPROTECT_UI_FORBIDDEN, &out)) {
             QSaveFile f(cfg->home + "/.ytchatterino_" + provider + ".dpapi");
             ok = f.open(QIODevice::WriteOnly) &&
@@ -123,7 +123,7 @@ void Vault::write(const QString &provider, const QByteArray &bytes, BytesCallbac
         }
     });
     p->start(secretToolPath(),
-             {"store", "--label=YT-Chatterino", "service", target(provider), "username", "YT-Chatterino"});
+             {"store", "--label=Tagapo", "service", target(provider), "username", "YT-Chatterino"});
 #endif
 }
 
@@ -626,8 +626,8 @@ void Accounts::googleCallback() {
                         (!query.queryItemValue("code").isEmpty() || !oauthError.isEmpty());
             QByteArray body = !good ? "Invalid sign-in callback."
                               : !oauthError.isEmpty()
-                                  ? "Google sign-in was not completed. Return to YT-Chatterino for help."
-                                  : "Sign-in received. You may close this page and return to YT-Chatterino.";
+                                  ? "Google sign-in was not completed. Return to Tagapo for help."
+                                  : "Sign-in received. You may close this page and return to Tagapo.";
             socket->write(QByteArray(good ? "HTTP/1.1 200 OK\r\n" : "HTTP/1.1 400 Bad Request\r\n") +
                           "Content-Type: text/plain; charset=utf-8\r\nConnection: close\r\nContent-Length: " +
                           QByteArray::number(body.size()) + "\r\n\r\n" + body);

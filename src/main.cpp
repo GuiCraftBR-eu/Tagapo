@@ -23,8 +23,12 @@ int main(int argc, char **argv) {
     }
     const bool obsDock = parser.isSet("obs-dock");
     QString profile = parser.value("profile");
-    if (obsDock && profile.isEmpty())
+    if (obsDock && profile.isEmpty()) {
         profile = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath("OBS");
+        // The vault uses the exact profile path to distinguish OBS and desktop accounts.
+        const QString legacy = QString(profile).replace("/Tagapo/Tagapo/OBS", "/YT-Chatterino/YT-Chatterino/OBS");
+        if (QDir(legacy).exists()) profile = legacy;
+    }
     yc::MainWindow window(profile, false, obsDock);
     window.show();
     yc::darkTitlebar(&window);

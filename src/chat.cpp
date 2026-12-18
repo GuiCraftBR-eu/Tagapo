@@ -156,7 +156,7 @@ Source::Source(Hub *h, QString p, QString value, bool vod)
     connect(&kickSocketWatchdog, &QTimer::timeout, &kickSocket, &QWebSocket::abort);
     connect(&kickSocketRenew, &QTimer::timeout, &kickSocket, &QWebSocket::abort);
     connect(&kickSocket, &QWebSocket::connected, this, [this] {
-        QJsonObject command{{"id", 1}, {"connect", QJsonObject{{"token", kickSocketToken}, {"name", "yt-chatterino"}}}};
+        QJsonObject command{{"id", 1}, {"connect", QJsonObject{{"token", kickSocketToken}, {"name", "tagapo"}}}};
         kickSocketToken.clear();
         kickSocket.sendTextMessage(QString::fromUtf8(QJsonDocument(command).toJson(QJsonDocument::Compact)));
         kickSocketWatchdog.start(65000);
@@ -1828,7 +1828,7 @@ TwitchConnection::TwitchConnection(Hub *h) : QObject(h), hub(h) {
     });
     connect(&heartbeat, &QTimer::timeout, this, [this] {
         if (socket.state() == QAbstractSocket::ConnectedState) {
-            socket.write("PING :YT-Chatterino\r\n");
+            socket.write("PING :Tagapo\r\n");
         }
     });
     connect(hub->accounts, &Accounts::ready, this, [this] {

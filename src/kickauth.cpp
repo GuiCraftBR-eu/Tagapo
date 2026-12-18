@@ -54,7 +54,7 @@ void Accounts::kickCallback() {
             const bool valid = first.value(0) == "GET" && socket->peerAddress().isLoopback() && kickBusy &&
                 url.path() == "/callback" && !kickState.isEmpty() && query.queryItemValue("state") == kickState &&
                 (!code.isEmpty() || !error.isEmpty());
-            const QByteArray body = valid ? "Return to YT-Chatterino to continue." : "Invalid sign-in callback.";
+            const QByteArray body = valid ? "Return to Tagapo to continue." : "Invalid sign-in callback.";
             socket->write(QByteArray(valid ? "HTTP/1.1 200 OK\r\n" : "HTTP/1.1 400 Bad Request\r\n") +
                           "Content-Type: text/plain; charset=utf-8\r\nConnection: close\r\nContent-Length: " +
                           QByteArray::number(body.size()) + "\r\n\r\n" + body);

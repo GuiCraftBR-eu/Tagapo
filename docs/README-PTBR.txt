@@ -1,15 +1,18 @@
-YT-CHATTERINO — WINDOWS 11 x64
+TAGAPO — WINDOWS 11 x64
 
-1. Baixe o ZIP YT-Chatterino-Windows11 na versão mais recente do GitHub.
-2. Clique com o botão direito no ZIP e escolha Extrair Tudo. Abra a pasta YT-Chatterino extraída.
-3. Dê dois cliques em YT-Chatterino.exe. Não precisa de Python, compilador, instalador nem Prompt de Comando.
+O YT-Chatterino agora se chama Tagapo. As configurações e contas existentes continuam disponíveis.
+Os pacotes com o nome antigo permitem a atualização automática das versões anteriores.
+
+1. Baixe o ZIP Tagapo-Windows11 na versão mais recente do GitHub.
+2. Clique com o botão direito no ZIP e escolha Extrair Tudo. Abra a pasta Tagapo extraída.
+3. Dê dois cliques em Tagapo.exe. Não precisa de Python, compilador, instalador nem Prompt de Comando.
 4. Mantenha todas as DLLs e pastas de plugins junto do EXE. Não execute dentro do ZIP.
 
 PAINEL PARA OBS STUDIO
 O plugin separado para Windows exige OBS Studio 33 ou mais recente. Feche o OBS e extraia
 a pasta yt-chatterino-obs do ZIP do plugin para %PROGRAMDATA%\obs-studio\plugins.
 No OBS portátil, use a pasta plugins da instalação. Reinicie o OBS e ative Painéis >
-YT-Chatterino. Conecte suas contas em Configurações > Contas no próprio painel.
+Tagapo. Conecte suas contas em Configurações > Contas no próprio painel.
 Elas são separadas das contas do aplicativo. Os canais ficam juntos em um único chat.
 No YouTube, é necessário ter uma transmissão ao vivo. O painel verifica se há atualizações
 e as aplica quando você reinicia o OBS.

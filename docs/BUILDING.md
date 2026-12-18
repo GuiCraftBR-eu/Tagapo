@@ -4,7 +4,7 @@
 
 # Build the native application
 
-Open a terminal in the repository root, where you’ll find `CMakeLists.txt`. The commands below build YT-Chatterino and run the tests.
+Open a terminal in the repository root, where you’ll find `CMakeLists.txt`. The commands below build Tagapo and run the tests.
 
 ## Requirements
 
@@ -27,11 +27,11 @@ Official Windows releases use unmodified Qt 6.8.3 and MinGW GCC 13.1 x64.
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/mingw_64
 cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
-windeployqt --release --no-opengl-sw --no-system-d3d-compiler --dir dist/YT-Chatterino build/YT-Chatterino.exe
-Copy-Item build/YT-Chatterino.exe dist/YT-Chatterino/
+windeployqt --release --no-opengl-sw --no-system-d3d-compiler --dir dist/Tagapo build/Tagapo.exe
+Copy-Item build/Tagapo.exe dist/Tagapo/
 ```
 
-Run `dist/YT-Chatterino/YT-Chatterino.exe` to start the app. To use it on another computer, copy the entire folder with the Qt and GCC runtime DLLs and keep the plugins in their original subfolders. The executable includes the app icon and version.
+Run `dist/Tagapo/Tagapo.exe` to start the app. To use it on another computer, copy the entire folder with the Qt and GCC runtime DLLs and keep the plugins in their original subfolders. The executable includes the app icon and version.
 
 Run the tests with the same Qt and compiler DLLs on `PATH`. In a headless environment, set `$env:QT_QPA_PLATFORM = "offscreen"` in PowerShell before running `ctest`.
 
@@ -44,7 +44,7 @@ sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-svg qt6-imageformats
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build --parallel 2
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
-./build/yt-chatterino
+./build/tagapo
 ```
 
 Official Linux releases use Flatpak for both the app and the OBS extension. The manifests are in `packaging/flatpak/`. Before each release, CI builds both packages and checks that they start. See the [Flatpak installation and update guide](FLATPAK-LINUX.en.md).

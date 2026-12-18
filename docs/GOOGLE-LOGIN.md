@@ -4,7 +4,7 @@
 
 # Login do Google bloqueado: 403 / access_denied
 
-Se o Google disser que o app está em teste e só pode ser acessado por testadores aprovados, a conta escolhida ainda não está autorizada no projeto OAuth usado pelo aplicativo. Esse bloqueio é definido pelo Google; reinstalar o YT-Chatterino não altera a lista de testadores.
+Se o Google disser que o app está em teste e só pode ser acessado por testadores aprovados, a conta escolhida ainda não está autorizada no projeto OAuth usado pelo aplicativo. Esse bloqueio é definido pelo Google; reinstalar o Tagapo não altera a lista de testadores.
 
 ## Liberar uma conta de teste
 
@@ -13,7 +13,7 @@ O responsável pelo projeto deve:
 1. Abrir o [Google Cloud Console](https://console.cloud.google.com/) e selecionar **o projeto que criou o JSON OAuth escolhido no aplicativo**.
 2. Acessar **Google Auth Platform → Público-alvo (Audience)**. Em interfaces antigas, procurar **APIs e serviços → Tela de consentimento OAuth**.
 3. Para testes com contas pessoais externas à organização, usar o público **Externo (External)**. Em **Usuários de teste (Test users)**, clicar em **Adicionar usuários** e incluir o endereço exato da conta Google que a pessoa usará no navegador.
-4. Salvar. No YT-Chatterino, abrir **Configurações → Contas**, cancelar o login pendente e tentar entrar novamente, escolhendo a conta adicionada.
+4. Salvar. No Tagapo, abrir **Configurações → Contas**, cancelar o login pendente e tentar entrar novamente, escolhendo a conta adicionada.
 
 Adicionar alguém como colaborador do repositório ou editor do Google Cloud não substitui a inclusão em **Usuários de teste**. Escolher outro projeto no console também não modifica o projeto do JSON já selecionado no aplicativo.
 

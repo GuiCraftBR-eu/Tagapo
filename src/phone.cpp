@@ -335,10 +335,11 @@ void PhoneServer::handle(QTcpSocket *socket, QByteArray method, QUrl target,
         alertIcon(kind).save(&buffer, "PNG");
         respond(socket, 200, "image/png", bytes); return;
     }
-    if (method == "GET" && (path == "/" || path == "/phone.js" || path == "/phone.css")) {
+    if (method == "GET" && (path == "/" || path == "/phone.js" || path == "/phone.css" || path == "/tagapo.svg")) {
         QFile file(path == "/" ? ":/phone/index.html" : ":/phone" + path);
         if (!file.open(QIODevice::ReadOnly)) { respond(socket, 404, "text/plain", "Not found"); return; }
         const QByteArray type = path == "/" ? "text/html; charset=utf-8" :
+                                path.endsWith(".svg") ? "image/svg+xml" :
                                 path.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8";
         respond(socket, 200, type, file.readAll()); return;
     }

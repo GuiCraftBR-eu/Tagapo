@@ -1,14 +1,17 @@
-YT-CHATTERINO — WINDOWS 11 x64
+TAGAPO — WINDOWS 11 x64
 
-1. Download the YT-Chatterino-Windows11 ZIP from the latest GitHub release.
-2. Right-click the ZIP and choose Extract All. Open the extracted YT-Chatterino folder.
-3. Double-click YT-Chatterino.exe. No Python, compiler, installer or Command Prompt is needed.
+YT-Chatterino is now Tagapo. Your existing settings and accounts carry over.
+Files bearing the former name support automatic updates from earlier versions.
+
+1. Download the Tagapo-Windows11 ZIP from the latest GitHub release.
+2. Right-click the ZIP and choose Extract All. Open the extracted Tagapo folder.
+3. Double-click Tagapo.exe. No Python, compiler, installer or Command Prompt is needed.
 4. Keep every DLL and plugin folder beside the EXE. Do not run it inside the ZIP.
 
 OBS STUDIO DOCK
 The separate Windows plugin requires OBS Studio 33 or newer. Close OBS and extract the
 yt-chatterino-obs folder from the plugin ZIP into %PROGRAMDATA%\obs-studio\plugins.
-For portable OBS, use its plugins folder. Restart OBS and select Docks > YT-Chatterino.
+For portable OBS, use its plugins folder. Restart OBS and select Docks > Tagapo.
 Sign in under Settings > Accounts in the dock. Its accounts are separate from the app.
 Your channels share one mixed chat. YouTube requires a live broadcast.
 The dock checks for updates and applies them when you restart OBS.

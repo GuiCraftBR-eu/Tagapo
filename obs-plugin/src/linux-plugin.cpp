@@ -4,7 +4,7 @@
 #include "dock-visibility.hpp"
 
 OBS_DECLARE_MODULE()
-MODULE_EXPORT const char *obs_module_description(void) { return "YT-Chatterino mixed chat dock"; }
+MODULE_EXPORT const char *obs_module_description(void) { return "Tagapo mixed chat dock"; }
 
 namespace {
 constexpr const char *dockId = "yt-chatterino-mixed-chat";
@@ -24,10 +24,10 @@ bool obs_module_load(void) {
                           "QLineEdit,QComboBox{background:#111;color:#efeff1;border:1px solid #333;padding:3px;} "
                           "QPushButton,QToolButton{background:#181818;color:#efeff1;border:0;padding:5px;} "
                           "QToolButton:hover,QPushButton:hover{background:#303030;} QLabel{color:#efeff1;}");
-    if (!obs_frontend_add_dock_by_id(dockId, "YT-Chatterino", window)) { delete window; return false; }
+    if (!obs_frontend_add_dock_by_id(dockId, "Tagapo", window)) { delete window; return false; }
     focusReopenedDock(window);
     dock = window;
-    blog(LOG_INFO, "[YT-Chatterino] OBS dock registered");
+    blog(LOG_INFO, "[Tagapo] OBS dock registered");
     return true;
 }
 

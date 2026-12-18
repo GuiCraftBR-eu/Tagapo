@@ -4,9 +4,10 @@
 
 <div align="center">
 
-<img src="assets/ytchatterino-logo.png" width="80" height="80" alt="">
-
-# YT-Chatterino
+<h1><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/tagapo.svg">
+  <img src="assets/tagapo-light.svg" width="330" alt="Tagapo">
+</picture></h1>
 
 **Twitch, YouTube, and Kick in one chat.**
 
@@ -14,16 +15,20 @@
 
 </div>
 
+> **YT-Chatterino is now Tagapo.** Update from 2.7.1 inside the app to keep your accounts, tabs and preferences. Restart OBS after the dock downloads its update. The Firefox extension keeps its existing add-on ID.
+>
+> For a fresh install, use the **Tagapo** downloads below. The files with the old name on the release page let earlier versions update automatically.
+
 Give each channel its own tab, split the window into panes, or combine messages from a creator streaming on several platforms. In a mixed chat, you choose which channel receives your reply.
 
 The desktop app is available in English and Brazilian Portuguese. To replace the chat on a single site, you only need **the browser extension**.
 
 ## Download and install
 
-| Platform | [Version 2.7.1][release] | Installation |
+| Platform | [Version 3.0.0][release] | Installation |
 | --- | --- | --- |
-| Windows 11 · 64-bit | [Portable app][windows] | Extract the entire ZIP. Run `YT-Chatterino.exe` from the extracted folder. |
-| Linux · x86_64 | [Flatpak installer][installer] | Install Flatpak and Python 3. In your download folder, run `python3 YT-Chatterino-Flatpak-Install.py --app`. |
+| Windows 11 · 64-bit | [Portable app][windows] | Extract the entire ZIP. Run `Tagapo.exe` from the extracted folder. |
+| Linux · x86_64 | [Flatpak installer][installer] | Install Flatpak and Python 3. In your download folder, run `python3 Tagapo-Flatpak-Install.py --app`. |
 | Firefox | [Signed extension][firefox] | Open the `.xpi` file in Firefox and confirm the installation. The extension updates automatically. |
 | Chrome or Edge | [Source ZIP][source] | Extract the ZIP. Open your browser’s Extensions page, enable developer mode, choose **Load unpacked**, and select the `browser-extension` folder. |
 | OBS Studio 33 or later | [Windows plugin][obs-windows] · [Linux installer][installer] | Follow the [OBS setup instructions](#obs-studio) before opening the dock. |
@@ -61,7 +66,7 @@ When you switch from the native Linux package, the installer keeps your original
 
 ## Browser chat
 
-Open a live stream or a recording with chat replay and click **YT-Chatterino** in the chat panel. To switch back, choose **Website chat** from the panel menu.
+Open a live stream or a recording with chat replay and click **Tagapo** in the chat panel. To switch back, choose **Website chat** from the panel menu.
 
 - **Automatic replacement** — Click the extension icon and enable **Automatically replace live chat and VOD replay**.
 - **Pause on hover** — Move the pointer over messages to pause scrolling. To change this behavior, open **Appearance** in the chat menu.
@@ -85,9 +90,9 @@ With the extension installed and the stream open in your browser, you can view p
 The dock brings your channels’ chats together in OBS Studio 33 or later.
 
 - **Windows** — Close OBS, extract the [plugin ZIP][obs-windows], and place the `yt-chatterino-obs` folder in `%PROGRAMDATA%\obs-studio\plugins`. For portable OBS, use the `plugins` folder inside that installation.
-- **Linux** — Install OBS Studio from Flathub. From the folder containing the [installer][installer], run `python3 YT-Chatterino-Flatpak-Install.py --obs`. To install both the app and the plugin, use `--both` instead of `--obs`. The plugin requires the Flatpak edition of OBS.
+- **Linux** — Install OBS Studio from Flathub. From the folder containing the [installer][installer], run `python3 Tagapo-Flatpak-Install.py --obs`. To install both the app and the plugin, use `--both` instead of `--obs`. The plugin requires the Flatpak edition of OBS.
 
-Open OBS and select **Docks → YT-Chatterino**. Sign in under **Settings → Accounts** inside the dock. The dock and the standalone app store sign-ins separately. YouTube chat appears when your channel is live.
+Open OBS and select **Docks → Tagapo**. Sign in under **Settings → Accounts** inside the dock. The dock and the standalone app store sign-ins separately. YouTube chat appears when your channel is live.
 
 ## Keyboard shortcuts
 
@@ -120,7 +125,7 @@ You can usually read public chat without an account or API key. Sending messages
 
 If your OAuth project is in testing, add the Google account you’re using to the project’s test users. See the [Google sign-in guide](docs/GOOGLE-LOGIN.en.md).
 
-**Why can’t I see the YT-Chatterino button on the page?**
+**Why can’t I see the Tagapo button on the page?**
 
 Open the website’s chat and check that it loads. The button appears only when the site offers a compatible chat or replay. In Chrome and Edge, reload the extension and the page after an update.
 
@@ -128,21 +133,21 @@ Open the website’s chat and check that it loads. The button appears only when 
 
 Recent Twitch history depends on an external service. Kick chat uses an unofficial public interface, so changes to the site can interrupt it.
 
-When you [report a problem][issues], include your YT-Chatterino version, operating system, streaming platform, and steps to reproduce the issue. Keep tokens, pairing codes, and credential files private.
+When you [report a problem][issues], include your Tagapo version, operating system, streaming platform, and steps to reproduce the issue. Keep tokens, pairing codes, and credential files private.
 
 ## Documentation and licenses
 
 [Build instructions](docs/BUILDING.md) · [Release notes][releases] · [Changelog](CHANGELOG.md) · [Licenses and notices](Licenses/NOTICE.txt)
 
-YT-Chatterino is an independent project inspired by Chatterino. It has no official affiliation with YouTube, Google, Twitch, Amazon, Kick, or the Chatterino team. Third-party trademarks and content belong to their respective owners.
+Tagapo is an independent project inspired by Chatterino. It has no official affiliation with YouTube, Google, Twitch, Amazon, Kick, or the Chatterino team. Third-party trademarks and content belong to their respective owners.
 
 [latest]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/latest
-[release]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/tag/v2.7.1
-[windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.1/YT-Chatterino-Windows11-2.7.1.zip
-[installer]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.1/YT-Chatterino-Flatpak-Install.py
-[flatpak]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.1/YT-Chatterino-Linux-2.7.1.flatpak
-[firefox]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.1/YT-Chatterino-Firefox-2.7.1.xpi
-[source]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.1/YT-Chatterino-Cpp-Source-2.7.1.zip
-[obs-windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v2.7.1/YT-Chatterino-OBS-Windows-2.7.1.zip
+[release]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/tag/v3.0.0
+[windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Windows11-3.0.0.zip
+[installer]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Flatpak-Install.py
+[flatpak]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Linux-3.0.0.flatpak
+[firefox]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Firefox-3.0.0.xpi
+[source]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Cpp-Source-3.0.0.zip
+[obs-windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-OBS-Windows-3.0.0.zip
 [issues]: https://github.com/GuiCraftBR-eu/YT-Chatterino/issues
 [releases]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases

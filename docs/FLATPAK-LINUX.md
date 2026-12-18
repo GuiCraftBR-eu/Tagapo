@@ -4,12 +4,12 @@
 
 # Linux — Flatpak
 
-Instale Flatpak, Python 3 e uma sessão de usuário com systemd. Baixe `YT-Chatterino-Flatpak-Install.py` da página da versão e execute, sem sudo:
+Instale Flatpak, Python 3 e uma sessão de usuário com systemd. Baixe `Tagapo-Flatpak-Install.py` da página da versão e execute, sem sudo:
 
 ```sh
-python3 YT-Chatterino-Flatpak-Install.py --app   # aplicativo
-python3 YT-Chatterino-Flatpak-Install.py --obs   # plugin do OBS Flatpak
-python3 YT-Chatterino-Flatpak-Install.py --both  # ambos
+python3 Tagapo-Flatpak-Install.py --app   # aplicativo
+python3 Tagapo-Flatpak-Install.py --obs   # plugin do OBS Flatpak
+python3 Tagapo-Flatpak-Install.py --both  # ambos
 ```
 
 Para o plugin, instale primeiro o OBS Studio Flatpak pelo Flathub. O instalador verifica tamanho e SHA-256 dos arquivos informados pelo GitHub, instala para o usuário e ativa um timer systemd para verificar atualizações a cada seis horas. Reinicie o OBS para carregar um plugin atualizado. A instalação direta de um `.flatpak` não configura esse timer.

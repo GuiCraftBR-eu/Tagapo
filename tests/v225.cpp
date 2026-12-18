@@ -51,7 +51,11 @@ void NativeTests::activeFiltersAreVisibleAndSynchronized() {
 }
 
 void NativeTests::versionAndToolbarControls() {
-    QCOMPARE(app->windowTitle(), QString("YT-Chatterino %1v").arg(APP_VERSION));
+    QCOMPARE(app->windowTitle(), QString("Tagapo v%1").arg(APP_VERSION));
+    QVERIFY(!app->windowIcon().pixmap(32, 32).isNull());
+    auto *welcome = app->findChild<QLabel *>("tagapo-welcome");
+    QVERIFY(welcome);
+    QVERIFY(!welcome->pixmap().isNull());
     auto *strip = app->tabs->cornerWidget(Qt::TopRightCorner);
     QVERIFY(strip);
     const auto controls = strip->findChildren<QToolButton *>("chat-control", Qt::FindDirectChildrenOnly);

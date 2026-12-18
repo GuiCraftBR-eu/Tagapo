@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.0 — Tagapo
+
+- YT-Chatterino is now Tagapo. Look for the parrot in the desktop app, OBS dock, browser extension and phone view.
+- The browser popup shows the version and connection state. Desktop tabs and focus indicators use the new mint accent.
+- Existing profiles, credential keys, OBS layout IDs, browser pairing and Flatpak IDs carry over. Compatibility downloads keep 2.x updaters working.
+
 ## 2.7.1
 
 - Filter chat searches by author, platform, links, and alerts on desktop and in the extension.
