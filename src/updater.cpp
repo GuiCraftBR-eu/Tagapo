@@ -108,7 +108,7 @@ void Updater::check() {
     state = "checking";
     error.clear();
     render();
-    net->json(QUrl("https://api.github.com/repos/" + Repo + "/releases/latest"),
+    net->json(LatestReleaseApi,
               [this](QJsonObject d, QString e) {
                   busy = false;
                   if (e.isEmpty()) {

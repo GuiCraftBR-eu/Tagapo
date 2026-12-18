@@ -35,7 +35,7 @@ bool ObsPluginUpdater::safeListing(const QByteArray &listing, QSet<QString> *fil
     QSet<QString> entries;
     for (const auto &raw : QString::fromUtf8(listing).split('\n', Qt::SkipEmptyParts)) {
         const auto name = raw.trimmed();
-        if (!Updater::safePath(name) || !name.startsWith("yt-chatterino-obs/") || name.contains("//")) return false;
+        if (!Updater::safePath(name) || !name.startsWith("tagapo-obs/") || name.contains("//")) return false;
         if (name.endsWith('/')) continue;
         if (entries.contains(name) || entries.size() >= 4096) return false;
         entries.insert(name);
@@ -48,7 +48,7 @@ void ObsPluginUpdater::check() {
     if (busy) return;
     busy = true;
     QPointer<ObsPluginUpdater> safe(this);
-    net->json(QUrl("https://api.github.com/repos/" + Repo + "/releases/latest"), [safe](QJsonObject release, QString error) {
+    net->json(LatestReleaseApi, [safe](QJsonObject release, QString error) {
         if (!safe) return;
         const auto info = error.isEmpty() ? releaseInfo(release, APP_VERSION) : QJsonObject();
         if (info.isEmpty()) { safe->busy = false; safe->timer.start((error.isEmpty() ? 6 : 1) * 60 * 60 * 1000); return; }
@@ -57,12 +57,12 @@ void ObsPluginUpdater::check() {
         const auto directory = str(current["directory"]), version = str(current["version"]);
         if (version == str(info["version"]) &&
             QRegularExpression("^[0-9]+\\.[0-9]+\\.[0-9]+-[a-f0-9-]{36}$").match(directory).hasMatch()) {
-            QFile core(root.filePath(directory + "/yt-chatterino-obs-core.dll"));
+            QFile core(root.filePath(directory + "/tagapo-obs-core.dll"));
             QCryptographicHash hash(QCryptographicHash::Sha256);
             const auto manifest = readObject(root.filePath(directory + "/data/sidecar/update-manifest.json"));
             if (core.open(QIODevice::ReadOnly) && hash.addData(&core) &&
                 QString::fromLatin1(hash.result().toHex()) == str(current["core_sha256"]) &&
-                str(manifest["version"]) == version && QFileInfo::exists(root.filePath(directory + "/data/sidecar/YT-Chatterino.exe"))) {
+                str(manifest["version"]) == version && QFileInfo::exists(root.filePath(directory + "/data/sidecar/Tagapo.exe"))) {
                 safe->busy = false; safe->timer.start(6 * 60 * 60 * 1000); return;
             }
         }
@@ -127,9 +127,9 @@ void ObsPluginUpdater::stage(const QJsonObject &info, const QByteArray &bytes) {
             safe->runArchive({"-xf", zip, "-C", extracted}, [safe, incoming, info, root, entries, extracted, fail](bool ok, QByteArray) {
                 if (!safe) return;
                 if (!ok) { fail(); return; }
-                const QDir folder(extracted + "/yt-chatterino-obs");
-                const QFileInfo coreInfo(folder.filePath("yt-chatterino-obs-core.dll"));
-                const QFileInfo bootInfo(folder.filePath("yt-chatterino-obs.dll"));
+                const QDir folder(extracted + "/tagapo-obs");
+                const QFileInfo coreInfo(folder.filePath("tagapo-obs-core.dll"));
+                const QFileInfo bootInfo(folder.filePath("tagapo-obs.dll"));
                 const QFileInfo manifestInfo(folder.filePath("data/sidecar/update-manifest.json"));
                 if (!coreInfo.isFile() || coreInfo.isSymLink() || coreInfo.isJunction() || coreInfo.size() > 64 * 1024 * 1024 ||
                     !bootInfo.isFile() || bootInfo.isSymLink() || !manifestInfo.isFile() || manifestInfo.size() > 1024 * 1024) { fail(); return; }
@@ -140,18 +140,26 @@ void ObsPluginUpdater::stage(const QJsonObject &info, const QByteArray &bytes) {
                 const auto coreHash = QString::fromLatin1(hash.result().toHex());
                 const auto manifest = readObject(manifestInfo.absoluteFilePath());
                 if (str(manifest["version"]) != str(info["version"]) || manifest["files"].toArray().isEmpty()) { fail(); return; }
-                QSet<QString> expected{"yt-chatterino-obs/yt-chatterino-obs.dll", "yt-chatterino-obs/yt-chatterino-obs-core.dll",
-                                       "yt-chatterino-obs/LEIA-ME-OBS.txt"};
+                QSet<QString> expected{"tagapo-obs/tagapo-obs.dll", "tagapo-obs/tagapo-obs-core.dll",
+                                       "tagapo-obs/LEIA-ME-OBS.txt"};
                 for (const auto &value : manifest["files"].toArray()) {
                     const auto name = str(value);
                     if (!Updater::safePath(name)) { fail(); return; }
-                    const auto entry = "yt-chatterino-obs/data/sidecar/" + name;
+                    const auto entry = "tagapo-obs/data/sidecar/" + name;
                     const QFileInfo item(folder.filePath("data/sidecar/" + name));
                     if (expected.contains(entry) || !item.isFile() || item.isSymLink() || item.isJunction()) { fail(); return; }
                     expected.insert(entry);
                 }
-                if (*entries != expected || !expected.contains("yt-chatterino-obs/data/sidecar/YT-Chatterino.exe")) { fail(); return; }
+                if (*entries != expected || !expected.contains("tagapo-obs/data/sidecar/Tagapo.exe")) { fail(); return; }
                 core.close(); boot.close();
+                // Installed OBS loaders through 3.0.1 check these two names before loading
+                // an update. Keep the aliases in their private cache only, after validation.
+                const bool legacyLoader = QFileInfo::exists(QCoreApplication::applicationDirPath() + "/YT-Chatterino.exe");
+                if (legacyLoader &&
+                    (!QFile::copy(coreInfo.absoluteFilePath(), folder.filePath("yt-chatterino-obs-core.dll")) ||
+                     !QFile::copy(folder.filePath("data/sidecar/Tagapo.exe"), folder.filePath("data/sidecar/YT-Chatterino.exe")))) {
+                    fail(); return;
+                }
                 const QString directory = str(info["version"]) + '-' + QUuid::createUuid().toString(QUuid::WithoutBraces);
                 if (!QDir().rename(folder.absolutePath(), root.filePath(directory)) ||
                     !writeObject(root.filePath("current.json"), {{"version", info["version"]}, {"directory", directory}, {"core_sha256", coreHash}})) {

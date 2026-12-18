@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.1 — Repository migration
+
+- The desktop app, Windows OBS dock and Linux installer use GitHub's stable repository ID to find releases. Future downloads must match the Tagapo repository and exact package name.
+- The OBS updater prepares the new plugin layout for existing installations. Old shortcuts and the Firefox 3.0.0 signing identity keep working.
+- Run the new Flatpak installer once to refresh the update timer. On Windows, install 3.0.1 and restart OBS before the repository moves.
+
 ## 3.0.0 — Tagapo
 
 - YT-Chatterino is now Tagapo. Look for the parrot in the desktop app, OBS dock, browser extension and phone view.

@@ -268,22 +268,23 @@ void NativeTests::obsUpdaterValidatesAndStagesUpdates() {
     QCOMPARE(str(ObsPluginUpdater::releaseInfo(release, "2.5.6")["version"]), version);
     auto invalid = release; auto bad = asset; bad["browser_download_url"] = "https://example.com/update.zip";
     invalid["assets"] = QJsonArray{bad}; QVERIFY(ObsPluginUpdater::releaseInfo(invalid, "2.5.6").isEmpty());
-    QVERIFY(!ObsPluginUpdater::safeListing("yt-chatterino-obs/../../evil.dll\n"));
-    QVERIFY(!ObsPluginUpdater::safeListing("yt-chatterino-obs/a\nyt-chatterino-obs/a\n"));
-    const QString input = temp.path() + "/obs-update-fixture", folder = input + "/yt-chatterino-obs";
+    QVERIFY(!ObsPluginUpdater::safeListing("other-obs/tagapo-obs.dll\n"));
+    QVERIFY(!ObsPluginUpdater::safeListing("tagapo-obs/../../evil.dll\n"));
+    QVERIFY(!ObsPluginUpdater::safeListing("tagapo-obs/a\ntagapo-obs/a\n"));
+    const QString input = temp.path() + "/obs-update-fixture", folder = input + "/tagapo-obs";
     QVERIFY(QDir().mkpath(folder + "/data/sidecar"));
     auto write = [](const QString &path, const QByteArray &bytes) {
         QFile file(path); return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
     };
-    QVERIFY(write(folder + "/yt-chatterino-obs.dll", "MZbootstrap"));
-    QVERIFY(write(folder + "/yt-chatterino-obs-core.dll", "MZcore"));
+    QVERIFY(write(folder + "/tagapo-obs.dll", "MZbootstrap"));
+    QVERIFY(write(folder + "/tagapo-obs-core.dll", "MZcore"));
     QVERIFY(write(folder + "/LEIA-ME-OBS.txt", "fixture"));
-    QVERIFY(write(folder + "/data/sidecar/YT-Chatterino.exe", "MZsidecar"));
+    QVERIFY(write(folder + "/data/sidecar/Tagapo.exe", "MZsidecar"));
     QVERIFY(writeObject(folder + "/data/sidecar/update-manifest.json",
-                        {{"version", version}, {"files", QJsonArray{"YT-Chatterino.exe", "update-manifest.json"}}}));
+                        {{"version", version}, {"files", QJsonArray{"Tagapo.exe", "update-manifest.json"}}}));
     const auto archive = temp.path() + "/obs-update.zip";
     const auto tar = qEnvironmentVariable("SystemRoot", "C:/Windows") + "/System32/tar.exe";
-    QCOMPARE(QProcess::execute(tar, {"-a", "-cf", archive, "-C", input, "yt-chatterino-obs"}), 0);
+    QCOMPARE(QProcess::execute(tar, {"-a", "-cf", archive, "-C", input, "tagapo-obs"}), 0);
     QFile zip(archive); QVERIFY(zip.open(QIODevice::ReadOnly));
     ObsPluginUpdater updater(&app->net, nullptr, temp.path() + "/obs-updates");
     bool notified = false; updater.notify = [&](const QString &) { notified = true; }; updater.busy = true;
@@ -292,7 +293,7 @@ void NativeTests::obsUpdaterValidatesAndStagesUpdates() {
     const auto marker = readObject(updater.rootPath + "/current.json");
     QCOMPARE(str(marker["version"]), version);
     const auto directory = str(marker["directory"]);
-    QVERIFY(QFileInfo::exists(updater.rootPath + '/' + directory + "/yt-chatterino-obs-core.dll"));
+    QVERIFY(QFileInfo::exists(updater.rootPath + '/' + directory + "/tagapo-obs-core.dll"));
     QCOMPARE(str(marker["core_sha256"]), QString::fromLatin1(QCryptographicHash::hash("MZcore", QCryptographicHash::Sha256).toHex()));
 #endif
 }

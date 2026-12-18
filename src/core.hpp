@@ -6,7 +6,10 @@
 
 namespace yc {
 inline const QString TwitchClient = QStringLiteral("vbyiljlhljby8n1uwpjkpo4h5a6iiq");
-inline const QString Repo = QStringLiteral("GuiCraftBR-eu/YT-Chatterino");
+inline const QString Repo = QStringLiteral("GuiCraftBR-eu/Tagapo");
+// GitHub's numeric repository ID remains stable across the move to Tagapo.
+// Release downloads still have to match the exact owner, repository and filename.
+inline const QUrl LatestReleaseApi(QStringLiteral("https://api.github.com/repositories/1430353088/releases/latest"));
 using JsonCallback = std::function<void(QJsonObject, QString)>;
 using BytesCallback = std::function<void(QByteArray, QString)>;
 using TokenCallback = std::function<void(QString, QString)>;

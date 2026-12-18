@@ -736,7 +736,7 @@ void NativeTests::updateVersionAndAssetValidation() {
         {"published_at", "2026-10-24T10:00:00Z"},
         {"assets", QJsonArray{QJsonObject{{"name", "Tagapo-Windows11-2.0.1.zip"},
                                           {"browser_download_url",
-                                           "https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/"
+                                           "https://github.com/GuiCraftBR-eu/Tagapo/releases/"
                                            "download/v2.0.1/Tagapo-Windows11-2.0.1.zip"},
                                           {"digest", "sha256:" + QString(64, 'a')},
                                           {"size", 123}}}}};
@@ -747,6 +747,13 @@ void NativeTests::updateVersionAndAssetValidation() {
     QVERIFY(Updater::releaseInfo(release, "2.0.1", "windows", &error).isEmpty());
     auto assets = release["assets"].toArray();
     auto bad = assets[0].toObject();
+    QCOMPARE(LatestReleaseApi.toString(), QString("https://api.github.com/repositories/1430353088/releases/latest"));
+    bad["browser_download_url"] = bad["browser_download_url"].toString().replace("/Tagapo/", "/Tagapo-fork/");
+    assets[0] = bad;
+    release["assets"] = assets;
+    QVERIFY(Updater::releaseInfo(release, "2.0.0", "windows", &error).isEmpty());
+    QVERIFY(!error.isEmpty());
+    error.clear();
     bad["browser_download_url"] = "https://evil.test/update.zip";
     assets[0] = bad;
     release["assets"] = assets;

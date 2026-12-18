@@ -15,7 +15,7 @@
 
 </div>
 
-> **YT-Chatterino is now Tagapo.** Update from 2.7.1 inside the app to keep your accounts, tabs and preferences. Restart OBS after the dock downloads its update. The Firefox extension keeps its existing add-on ID.
+> **Repository move** — Install 3.0.1 in the app and restart OBS after the dock updates. On Linux, rerun the new installer once. [Read the 24-hour migration instructions](https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/tag/v3.0.1).
 >
 > For a fresh install, use the **Tagapo** downloads below. The files with the old name on the release page let earlier versions update automatically.
 
@@ -25,7 +25,7 @@ The desktop app is available in English and Brazilian Portuguese. To replace the
 
 ## Download and install
 
-| Platform | [Version 3.0.0][release] | Installation |
+| Platform | [Version 3.0.1][release] | Installation |
 | --- | --- | --- |
 | Windows 11 · 64-bit | [Portable app][windows] | Extract the entire ZIP. Run `Tagapo.exe` from the extracted folder. |
 | Linux · x86_64 | [Flatpak installer][installer] | Install Flatpak and Python 3. In your download folder, run `python3 Tagapo-Flatpak-Install.py --app`. |
@@ -142,12 +142,12 @@ When you [report a problem][issues], include your Tagapo version, operating syst
 Tagapo is an independent project inspired by Chatterino. It has no official affiliation with YouTube, Google, Twitch, Amazon, Kick, or the Chatterino team. Third-party trademarks and content belong to their respective owners.
 
 [latest]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/latest
-[release]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/tag/v3.0.0
-[windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Windows11-3.0.0.zip
-[installer]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Flatpak-Install.py
-[flatpak]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Linux-3.0.0.flatpak
-[firefox]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Firefox-3.0.0.xpi
-[source]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Cpp-Source-3.0.0.zip
-[obs-windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-OBS-Windows-3.0.0.zip
+[release]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/tag/v3.0.1
+[windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.1/Tagapo-Windows11-3.0.1.zip
+[installer]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.1/Tagapo-Flatpak-Install.py
+[flatpak]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.1/Tagapo-Linux-3.0.1.flatpak
+[firefox]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.1/Tagapo-Firefox-3.0.0.xpi
+[source]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.1/Tagapo-Cpp-Source-3.0.1.zip
+[obs-windows]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.1/Tagapo-OBS-Windows-3.0.1.zip
 [issues]: https://github.com/GuiCraftBR-eu/YT-Chatterino/issues
 [releases]: https://github.com/GuiCraftBR-eu/YT-Chatterino/releases

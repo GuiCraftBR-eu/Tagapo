@@ -24,7 +24,8 @@ class ReleaseVersions(unittest.TestCase):
         manifest = json.loads((extension / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["name"], "Tagapo")
         self.assertEqual(manifest["action"]["default_title"], "Tagapo")
-        self.assertEqual(".".join(manifest["version"].split(".")[:3]), version)
+        # 3.0.1 only migrates native updaters. Firefox stays on its signed release.
+        self.assertEqual(".".join(manifest["version"].split(".")[:3]), "3.0.0" if version == "3.0.1" else version)
         gecko = manifest["browser_specific_settings"]["gecko"]
         self.assertEqual(gecko["id"], "vod-sync@yt-chatterino.local")
         self.assertEqual(gecko["update_url"],

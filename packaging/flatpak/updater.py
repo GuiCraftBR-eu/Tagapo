@@ -14,8 +14,8 @@ import tempfile
 import urllib.parse
 import urllib.request
 
-REPO = 'GuiCraftBR-eu/YT-Chatterino'
-API = f'https://api.github.com/repos/{REPO}/releases/latest'
+REPO = 'GuiCraftBR-eu/Tagapo'
+API = 'https://api.github.com/repositories/1430353088/releases/latest'
 APP_ID = 'io.github.GuiCraftBR_eu.YTChatterino'
 OBS_ID = 'com.obsproject.Studio.Plugin.YTChatterino'
 MAX_BYTES = 256 * 1024 * 1024
@@ -36,14 +36,19 @@ def release_assets(release):
     brand = 'Tagapo' if int(version.split('.')[0]) >= 3 else 'YT-Chatterino'
     expected = {'app': f'{brand}-Linux-{version}.flatpak',
                 'obs': f'{brand}-OBS-Linux-{version}.flatpak'}
+    # The migration release can be fetched on either side of the rename.
+    repos = [REPO]
+    if version_tuple(version) <= (3, 0, 1):
+        repos.append('GuiCraftBR-eu/YT-Chatterino')
     found = {}
     for asset in release.get('assets', []):
         for component, name in expected.items():
             if asset.get('name') != name:
                 continue
-            url = f'https://github.com/{REPO}/releases/download/v{version}/{name}'
+            url = asset.get('browser_download_url')
+            approved = [f'https://github.com/{repo}/releases/download/v{version}/{name}' for repo in repos]
             digest, size = asset.get('digest', ''), asset.get('size', 0)
-            if (asset.get('browser_download_url') != url or not isinstance(size, int) or
+            if (url not in approved or not isinstance(size, int) or
                     size <= 0 or size > MAX_BYTES or not re.fullmatch(r'sha256:[a-f0-9]{64}', digest)):
                 raise ValueError(f'Invalid {component} download metadata.')
             found[component] = {'name': name, 'url': url, 'sha256': digest[7:], 'size': size}

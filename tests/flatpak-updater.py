@@ -35,6 +35,22 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual(assets["app"]["name"], "Tagapo-Linux-3.0.0.flatpak")
         self.assertEqual(assets["obs"]["name"], "Tagapo-OBS-Linux-3.0.0.flatpak")
 
+    def test_repository_move(self):
+        self.assertEqual(updater.API, 'https://api.github.com/repositories/1430353088/releases/latest')
+        for v in ('3.0.1', '3.0.2'):
+            data = release(v)
+            for item in data['assets']:
+                for key in ('name', 'browser_download_url'):
+                    item[key] = item[key].replace('YT-Chatterino-', 'Tagapo-')
+            self.assertEqual(set(updater.release_assets(data)[1]), {'app', 'obs'})
+            for item in data['assets']:
+                item['browser_download_url'] = item['browser_download_url'].replace('/Tagapo/', '/YT-Chatterino/')
+            if v == '3.0.1':
+                self.assertEqual(set(updater.release_assets(data)[1]), {'app', 'obs'})
+            else:
+                with self.assertRaises(ValueError):
+                    updater.release_assets(data)
+
     def test_requires_exact_release_urls_and_digests(self):
         version, assets = updater.release_assets(release())
         self.assertEqual(version, '2.5.6')
