@@ -3,9 +3,9 @@
     "vod-sync@yt-chatterino.local": {
       "updates": [
         {
-          "version": "3.0.0",
-          "update_link": "https://github.com/GuiCraftBR-eu/YT-Chatterino/releases/download/v3.0.0/Tagapo-Firefox-3.0.0.xpi",
-          "update_hash": "sha256:4dd0f63f370d06a7d5f6fe6c884bdb79cedd451e3fd41c1ebb93093c444a91f3"
+          "version": "3.0.2",
+          "update_link": "https://github.com/GuiCraftBR-eu/Tagapo/releases/download/v3.0.2/Tagapo-Firefox-3.0.2.xpi",
+          "update_hash": "sha256:596cc5614d968a631c0d2d4d57487d79008f65296f043177564799e5f40a3a90"
         }
       ]
     }
